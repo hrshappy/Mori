@@ -22,6 +22,8 @@ let activeScanPromise = null;
 let searchDebounceTimer = null;
 const cardCache = new Map();
 let galleryNeedsRescan = false;
+let gallerySelectMode = false;
+const selectedPaths = new Set();
 
 function esc(str) {
   return String(str ?? "")
@@ -504,6 +506,7 @@ export async function deleteGalleryItem(item) {
   if (idx !== -1) {
     galleryItems.splice(idx, 1);
   }
+  selectedPaths.delete(item.path);
   const cachedCard = cardCache.get(item.path);
   if (cachedCard) {
     stopAllMedia(cachedCard);
@@ -677,6 +680,10 @@ export async function renameGalleryFile(item, newName) {
   }
 
   updateHistoryFileRefs(oldPath, oldName, newPath, newName);
+  if (selectedPaths.has(oldPath)) {
+    selectedPaths.delete(oldPath);
+    selectedPaths.add(newPath);
+  }
   return true;
 }
 
@@ -786,6 +793,356 @@ function startGalleryRename(item, titleEl, onRenamed = null) {
     }
   });
   input.addEventListener("blur", commit);
+}
+
+// ---------- Multi-select & batch operations ----------
+
+function selectedItems() {
+  const ordered = [];
+  const seen = new Set();
+  for (const it of filteredItems()) {
+    if (selectedPaths.has(it.path) && !seen.has(it.path)) {
+      ordered.push(it);
+      seen.add(it.path);
+    }
+  }
+  for (const it of galleryItems) {
+    if (selectedPaths.has(it.path) && !seen.has(it.path)) {
+      ordered.push(it);
+      seen.add(it.path);
+    }
+  }
+  return ordered;
+}
+
+function syncCardSelectState(card, item) {
+  if (!card || !item) return;
+  card.classList.toggle(
+    "is-selected",
+    gallerySelectMode && selectedPaths.has(item.path),
+  );
+}
+
+function syncSelectBar() {
+  const page = document.getElementById("galleryPage");
+  if (!page) return;
+  const countEl = page.querySelector("#gallerySelectCount");
+  if (countEl) {
+    countEl.textContent = t("gallery-selected-count", {
+      count: selectedPaths.size,
+    });
+  }
+  const allBtn = page.querySelector("#gallerySelectAllBtn");
+  if (allBtn) {
+    const vis = filteredItems();
+    const allSel =
+      vis.length > 0 && vis.every((i) => selectedPaths.has(i.path));
+    allBtn.textContent = allSel
+      ? t("gallery-deselect-all") || "Deselect All"
+      : t("gallery-select-all") || "Select All";
+    allBtn.classList.toggle("active", allSel);
+  }
+}
+
+function setGallerySelectMode(on) {
+  gallerySelectMode = !!on;
+  if (!gallerySelectMode) selectedPaths.clear();
+  const page = document.getElementById("galleryPage");
+  page?.querySelector(".gallery-grid")?.classList.toggle(
+    "select-mode",
+    gallerySelectMode,
+  );
+  page
+    ?.querySelector("#gallerySelectBar")
+    ?.classList.toggle("hidden", !gallerySelectMode);
+  page
+    ?.querySelector("#gallerySelectBtn")
+    ?.classList.toggle("active", gallerySelectMode);
+  page?.querySelectorAll(".gallery-item").forEach((card) => {
+    const p = card.getAttribute("data-path");
+    card.classList.toggle(
+      "is-selected",
+      gallerySelectMode && p && selectedPaths.has(p),
+    );
+  });
+  syncSelectBar();
+}
+
+function toggleGallerySelection(item, card) {
+  if (!gallerySelectMode || !item) return false;
+  if (selectedPaths.has(item.path)) {
+    selectedPaths.delete(item.path);
+    card?.classList.remove("is-selected");
+  } else {
+    selectedPaths.add(item.path);
+    card?.classList.add("is-selected");
+  }
+  syncSelectBar();
+  triggerHaptic?.("light");
+  return true;
+}
+
+function toggleSelectAllVisible() {
+  if (!gallerySelectMode) return;
+  const vis = filteredItems();
+  const allSel =
+    vis.length > 0 && vis.every((i) => selectedPaths.has(i.path));
+  vis.forEach((i) => {
+    if (allSel) selectedPaths.delete(i.path);
+    else selectedPaths.add(i.path);
+  });
+  const page = document.getElementById("galleryPage");
+  page?.querySelectorAll(".gallery-item").forEach((card) => {
+    const p = card.getAttribute("data-path");
+    card.classList.toggle("is-selected", !!p && selectedPaths.has(p));
+  });
+  syncSelectBar();
+}
+
+function batchDeleteSelected() {
+  const items = selectedItems();
+  if (!items.length) {
+    showToast(t("gallery-nothing-selected") || "No files selected");
+    return;
+  }
+  showConfirm(
+    t("gallery-batch-delete") || "Delete",
+    t("gallery-delete-selected-confirm", { count: items.length }) ||
+      `Delete ${items.length} selected files permanently?`,
+    async () => {
+      let done = 0;
+      let failed = 0;
+      for (const it of items) {
+        try {
+          if (await deleteGalleryItem(it)) done++;
+          else failed++;
+        } catch (_) {
+          failed++;
+        }
+      }
+      setGallerySelectMode(false);
+      showToast(
+        t("gallery-delete-selected-result", { done, failed }) ||
+          `Deleted ${done}, failed ${failed}`,
+      );
+    },
+  );
+}
+
+function sanitizeBatchStem(s) {
+  return String(s ?? "")
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/[\/:*?"<>|\x00-\x1f]/g, "")
+    .trim()
+    .replace(/[. ]+$/, "");
+}
+
+function computeBatchRenamePlan(items, opts) {
+  const used = new Set();
+  let seq = 0;
+  return items.map((item) => {
+    const name = item.name || "";
+    const dot = name.lastIndexOf(".");
+    const hasExt = dot > 0;
+    const origStem = hasExt ? name.slice(0, dot) : name;
+    const ext = hasExt ? name.slice(dot) : "";
+
+    let stem = origStem;
+    if (opts.find) {
+      stem = stem.split(opts.find).join(opts.replace || "");
+    }
+    const baseStem = sanitizeBatchStem(
+      String(opts.prefix || "") + stem + String(opts.suffix || ""),
+    );
+    const dirPath =
+      item.path && item.path.includes("/")
+        ? item.path.slice(0, item.path.lastIndexOf("/"))
+        : "";
+
+    let skip = null;
+    let newName = name;
+    let newPath = item.path;
+    if (!baseStem) {
+      skip = "empty";
+    } else {
+      let finalStem = baseStem;
+      if (opts.numbering) {
+        const num = String(opts.start + seq).padStart(opts.digits, "0");
+        finalStem = sanitizeBatchStem(baseStem + "_" + num);
+      }
+      newName = finalStem + ext;
+      newPath = dirPath ? `${dirPath}/${newName}` : newName;
+      const key = String(newPath || newName).toLowerCase();
+      if (newName.toLowerCase() === name.toLowerCase()) skip = "same";
+      else if (used.has(key)) skip = "duplicate";
+      if (!skip) {
+        used.add(key);
+        seq++;
+      }
+    }
+    return { item, newName, newPath, skip };
+  });
+}
+
+function openBatchRenameDialog(items) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay batch-rename-overlay";
+
+  const field = (id, labelKey, fallback, type = "text") => `
+    <label class="br-field">
+      <span>${t(labelKey) || fallback}</span>
+      <input type="${type}" id="${id}" autocomplete="off" spellcheck="false" />
+    </label>`;
+
+  overlay.innerHTML = `
+    <div class="modal-content batch-rename-modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3>${esc(t("gallery-batch-rename") || "Batch Rename")}</h3>
+        <button type="button" class="br-close" aria-label="${esc(t("btn-cancel") || "Cancel")}">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+      <div class="modal-body batch-rename-body">
+        <div class="br-row">
+          ${field("brPrefix", "gallery-rename-prefix", "Prefix")}
+          ${field("brSuffix", "gallery-rename-suffix", "Suffix")}
+        </div>
+        <div class="br-row">
+          ${field("brFind", "gallery-rename-find", "Find")}
+          ${field("brReplace", "gallery-rename-replace", "Replace")}
+        </div>
+        <div class="br-numbering-row">
+          <label class="br-check">
+            <input type="checkbox" id="brNumbering" />
+            <span>${esc(t("gallery-rename-numbering") || "Append numbering")}</span>
+          </label>
+          <label class="br-field br-num-field">
+            <span>${esc(t("gallery-rename-start") || "Start")}</span>
+            <input type="number" id="brStart" value="1" min="0" max="999999" />
+          </label>
+          <label class="br-field br-num-field">
+            <span>${esc(t("gallery-rename-digits") || "Digits")}</span>
+            <input type="number" id="brDigits" value="3" min="1" max="8" />
+          </label>
+        </div>
+        <div class="br-preview" id="brPreview"></div>
+        <div class="br-progress" id="brProgress"></div>
+      </div>
+      <div class="br-actions">
+        <button type="button" class="br-btn ghost" id="brCancel">${esc(t("btn-cancel") || "Cancel")}</button>
+        <button type="button" class="br-btn primary" id="brApply">${esc(t("gallery-rename-apply") || "Apply")}</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+
+  const $ = (id) => overlay.querySelector(id);
+  const previewEl = $("#brPreview");
+  const progressEl = $("#brProgress");
+  const applyBtn = $("#brApply");
+
+  const readOpts = () => ({
+    prefix: $("#brPrefix").value,
+    suffix: $("#brSuffix").value,
+    find: $("#brFind").value,
+    replace: $("#brReplace").value,
+    numbering: $("#brNumbering").checked,
+    start: Math.max(0, parseInt($("#brStart").value, 10) || 0),
+    digits: Math.min(8, Math.max(1, parseInt($("#brDigits").value, 10) || 3)),
+  });
+
+  const refreshPreview = () => {
+    const plan = computeBatchRenamePlan(items, readOpts());
+    const todo = plan.filter((p) => !p.skip);
+    const skipped = plan.length - todo.length;
+    const lines = [];
+    todo.slice(0, 4).forEach((p) => {
+      lines.push(
+        `<div class="br-pair"><span class="br-old">${esc(p.item.name)}</span><span class="br-arrow">→</span><span class="br-new">${esc(p.newName)}</span></div>`,
+      );
+    });
+    if (todo.length > 4) {
+      lines.push(
+        `<div class="br-more">… ${todo.length - 4} more</div>`,
+      );
+    }
+    if (skipped > 0) {
+      lines.push(
+        `<div class="br-more">${esc(t("gallery-rename-skipped-count", { count: skipped }) || `${skipped} skipped`)}</div>`,
+      );
+    }
+    previewEl.innerHTML =
+      lines.length > 0
+        ? lines.join("")
+        : `<div class="br-more">${esc(t("gallery-rename-nothing") || "Nothing to rename")}</div>`;
+  };
+
+  overlay
+    .querySelectorAll("input")
+    .forEach((el) => el.addEventListener("input", refreshPreview));
+  overlay
+    .querySelector("#brNumbering")
+    ?.addEventListener("change", refreshPreview);
+
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
+
+  $(".br-close")?.addEventListener("click", close);
+  $("#brCancel")?.addEventListener("click", close);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+
+  applyBtn?.addEventListener("click", async () => {
+    const plan = computeBatchRenamePlan(items, readOpts());
+    const todo = plan.filter((p) => !p.skip);
+    if (!todo.length) {
+      showToast(t("gallery-rename-nothing") || "Nothing to rename");
+      return;
+    }
+    overlay.querySelectorAll("input").forEach((el) => (el.disabled = true));
+    applyBtn.disabled = true;
+    applyBtn.textContent = t("gallery-rename-processing") || "Renaming…";
+
+    let done = 0;
+    let skipped = plan.length - todo.length;
+    let failed = 0;
+    const total = todo.length;
+    for (let i = 0; i < todo.length; i++) {
+      const p = todo[i];
+      try {
+        if (await galleryNameExists(p.newPath)) {
+          skipped++;
+        } else {
+          await renameGalleryFile(p.item, p.newName);
+          done++;
+        }
+      } catch (_) {
+        failed++;
+      }
+      progressEl.textContent = `${i + 1}/${total}`;
+    }
+
+    cardCache.clear();
+    renderGallery(true);
+    setGallerySelectMode(false);
+    showToast(
+      t("gallery-rename-result", { done, skipped: skipped + failed }) ||
+        `Renamed ${done}, skipped ${skipped + failed}`,
+    );
+    close();
+  });
+
+  refreshPreview();
 }
 
 // Queue for asynchronous native / canvas thumbnail extraction
@@ -1194,6 +1551,13 @@ function buildItem(item) {
   }
   thumb.appendChild(label);
 
+  const check = document.createElement("span");
+  check.className = "gallery-check";
+  check.innerHTML =
+    '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+  thumb.appendChild(check);
+  syncCardSelectState(card, item);
+
   if (isFav) {
     const favBadge = document.createElement("span");
     favBadge.className = "gallery-fav-badge";
@@ -1240,74 +1604,15 @@ function buildItem(item) {
     confirmDeleteGalleryItem(item);
   });
 
-  let pressTimer = null;
-  let isLongPress = false;
-  let startX = 0;
-  let startY = 0;
-
-  const startPress = (e) => {
+  card.addEventListener("click", (e) => {
     if (
       e.target.closest(
         ".gallery-card-del-btn, .gallery-card-ren-btn, input, textarea, button",
       )
     )
       return;
-    isLongPress = false;
-    if (e.touches && e.touches[0]) {
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-    }
-    pressTimer = setTimeout(() => {
-      isLongPress = true;
-      try {
-        window.getSelection()?.removeAllRanges();
-      } catch (_) {}
-      triggerHaptic?.("medium");
-      confirmDeleteGalleryItem(item);
-    }, 550);
-  };
-
-  const cancelPress = () => {
-    if (pressTimer) {
-      clearTimeout(pressTimer);
-      pressTimer = null;
-    }
-  };
-
-  const movePress = (e) => {
-    if (e.touches && e.touches[0]) {
-      const dx = Math.abs(e.touches[0].clientX - startX);
-      const dy = Math.abs(e.touches[0].clientY - startY);
-      if (dx > 10 || dy > 10) cancelPress();
-    }
-  };
-
-  card.addEventListener("touchstart", startPress, { passive: true });
-  card.addEventListener("touchend", cancelPress);
-  card.addEventListener("touchmove", movePress, { passive: true });
-  card.addEventListener("touchcancel", cancelPress);
-  card.addEventListener("mousedown", (e) => {
-    if (e.button === 0) startPress(e);
-  });
-  card.addEventListener("mouseup", cancelPress);
-  card.addEventListener("mouseleave", cancelPress);
-  card.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    confirmDeleteGalleryItem(item);
-  });
-
-  card.addEventListener("click", (e) => {
-    if (
-      e.target.closest(
-        ".gallery-card-del-btn, .gallery-card-ren-btn, input, textarea",
-      )
-    )
-      return;
-    if (isLongPress) {
-      e.preventDefault();
-      e.stopPropagation();
-      isLongPress = false;
+    if (gallerySelectMode) {
+      toggleGallerySelection(item, card);
       return;
     }
     openGalleryViewer(item);
@@ -1418,6 +1723,7 @@ function renderGallery(resetLimit = false) {
       card = buildItem(item);
     } else {
       syncCardFavoriteState(card, item);
+      syncCardSelectState(card, item);
     }
     cardCache.set(item.path, card);
     frag.appendChild(card);
@@ -2065,6 +2371,35 @@ export function initGallery() {
       galleryQuery = searchInput.value.trim();
       renderGallery(true);
     }, 150);
+  });
+
+  page.querySelector("#gallerySelectBtn")?.addEventListener("click", () => {
+    setGallerySelectMode(!gallerySelectMode);
+  });
+  page
+    .querySelector("#gallerySelectDoneBtn")
+    ?.addEventListener("click", () => setGallerySelectMode(false));
+  page
+    .querySelector("#gallerySelectAllBtn")
+    ?.addEventListener("click", toggleSelectAllVisible);
+  page
+    .querySelector("#galleryBatchRenameBtn")
+    ?.addEventListener("click", () => {
+      const items = selectedItems();
+      if (!items.length) {
+        showToast(t("gallery-nothing-selected") || "No files selected");
+        return;
+      }
+      openBatchRenameDialog(items);
+    });
+  page
+    .querySelector("#galleryBatchDeleteBtn")
+    ?.addEventListener("click", batchDeleteSelected);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && gallerySelectMode) {
+      setGallerySelectMode(false);
+    }
   });
 }
 
