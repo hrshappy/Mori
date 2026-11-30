@@ -558,6 +558,8 @@ export default {
   "aria-copy-uid": "Copy UID",
   "aria-copy-secuid": "Copy SecUID",
   "aria-rename-title": "Rename title",
+  "toast-file-renamed": "File renamed",
+  "toast-rename-fail": "Failed to rename",
   "aria-download-avatar": "Download HD avatar",
   "aria-open-profile": "Open profile",
   "btn-live-browser": "Live Browser",

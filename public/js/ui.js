@@ -123,7 +123,16 @@ function createHistoryCard(
         ${isDownloading ? `<div class="hist-downloading-overlay"><div class="hist-dl-spinner"></div></div>` : ""}
     </div>
     <div class="history-info">
-        <h3>${truncate(escapeHtml(item.title), 60)}</h3>
+        <div class="history-title-row">
+            <h3>${truncate(escapeHtml(item.title), 60)}</h3>
+            ${
+              isEditingHistory
+                ? ""
+                : `<button class="hist-rename-btn" data-url="${escapeHtml(item.url)}" aria-label="Rename" title="Rename">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                  </button>`
+            }
+        </div>
         <p>${new Date(item.timestamp).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</p>
     </div>
     ${
@@ -148,6 +157,58 @@ function createHistoryCard(
     });
   }
 
+  const renameBtn = card.querySelector(".hist-rename-btn");
+  if (renameBtn) {
+    renameBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const h3 = card.querySelector(".history-title-row h3");
+      if (!h3 || h3.querySelector("input")) return;
+      const original = item.title || "";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "title-edit-input history-title-input";
+      input.dir = "auto";
+      input.value = original;
+      input.maxLength = 120;
+      h3.textContent = "";
+      h3.appendChild(input);
+      input.focus();
+      input.select();
+
+      const commit = () => {
+        const next = input.value.trim();
+        if (next && next !== original) {
+          item.title = next;
+          try {
+            const hist = JSON.parse(
+              localStorage.getItem("mori_history") || "[]",
+            );
+            const target = hist.find((h) => h && h.url === item.url);
+            if (target) {
+              target.title = next;
+              localStorage.setItem("mori_history", JSON.stringify(hist));
+              window.dispatchEvent(
+                new CustomEvent("mori_history_updated"),
+              );
+            }
+          } catch (_) {}
+        }
+        h3.textContent = truncate(item.title || original, 60);
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          input.blur();
+        } else if (ev.key === "Escape") {
+          input.value = original;
+          input.blur();
+        }
+      });
+      input.addEventListener("blur", commit);
+    });
+  }
+
   if (!isEditingHistory) {
     let pressTimer = null;
     let isLongPress = false;
@@ -155,7 +216,12 @@ function createHistoryCard(
     let startY = 0;
 
     const startPress = (e) => {
-      if (e.target.closest(".hist-fav-btn, .delete-item-btn")) return;
+      if (
+        e.target.closest(
+          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input",
+        )
+      )
+        return;
       isLongPress = false;
       try {
         window.getSelection()?.removeAllRanges();
@@ -207,7 +273,12 @@ function createHistoryCard(
     });
 
     card.addEventListener("click", (e) => {
-      if (e.target.closest(".hist-fav-btn, .delete-item-btn")) return;
+      if (
+        e.target.closest(
+          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input",
+        )
+      )
+        return;
       if (isLongPress) {
         e.preventDefault();
         e.stopPropagation();

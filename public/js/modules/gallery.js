@@ -574,6 +574,176 @@ export function confirmDeleteGalleryItem(item, onDeleted = null) {
   });
 }
 
+function updateHistoryFileRefs(oldPath, oldName, newPath, newName) {
+  try {
+    const rawHist = localStorage.getItem("mori_history");
+    if (!rawHist) return;
+    const hist = JSON.parse(rawHist);
+    let changed = false;
+    const op = String(oldPath || "").toLowerCase();
+    const on = String(oldName || "").toLowerCase();
+    const np = String(newPath || "");
+    const nn = String(newName || "");
+    const matches = (p, n) => {
+      const fp = String(p || "").toLowerCase();
+      const fn = String(n || "").toLowerCase();
+      return fp === op || fn === on || (op && fp.endsWith("/" + on));
+    };
+    for (const h of hist) {
+      if (Array.isArray(h.localFiles)) {
+        for (const f of h.localFiles) {
+          if (matches(f.path || f.uri, f.name || f.title)) {
+            if (f.path) f.path = np;
+            if (f.uri) f.uri = np;
+            if (f.name) f.name = nn;
+            if (f.title) f.title = nn;
+            changed = true;
+          }
+        }
+      }
+      if (h.localUri && matches(h.localUri, null)) {
+        h.localUri = np;
+        changed = true;
+      }
+      if (Array.isArray(h.downloads)) {
+        for (const dl of h.downloads) {
+          if (matches(dl.path || dl.uri, dl.filename || dl.name)) {
+            if (dl.path) dl.path = np;
+            if (dl.uri) dl.uri = np;
+            if (dl.filename) dl.filename = nn;
+            if (dl.name) dl.name = nn;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      localStorage.setItem("mori_history", JSON.stringify(hist));
+      cachedHistoryList = null;
+      window.dispatchEvent(new CustomEvent("mori_history_updated"));
+    }
+  } catch (_) {}
+}
+
+export async function renameGalleryFile(item, newName) {
+  if (!item || !newName || newName === item.name) return false;
+  const oldPath = item.path;
+  const oldName = item.name;
+  const dirPath =
+    oldPath && oldPath.includes("/")
+      ? oldPath.slice(0, oldPath.lastIndexOf("/"))
+      : "";
+  const newPath = dirPath ? `${dirPath}/${newName}` : newName;
+  let ok = false;
+
+  if (Filesystem) {
+    const attempts = [];
+    if (item.directory) {
+      attempts.push({
+        from: oldPath,
+        to: newPath,
+        directory: item.directory,
+      });
+    }
+    for (const d of ["EXTERNAL_STORAGE", "EXTERNAL", "DOCUMENTS"]) {
+      attempts.push({ from: oldPath, to: newPath, directory: d });
+    }
+    attempts.push({ from: oldPath, to: newPath });
+    for (const a of attempts) {
+      try {
+        await Filesystem.rename(a);
+        ok = true;
+        break;
+      } catch (_) {}
+    }
+  }
+  if (!ok) throw new Error("rename failed");
+
+  item.name = newName;
+  item.path = newPath;
+
+  const cached = cardCache.get(oldPath);
+  if (cached) {
+    cardCache.delete(oldPath);
+    cardCache.set(newPath, cached);
+  }
+  if (memoryThumbCache.has(oldPath)) {
+    memoryThumbCache.set(newPath, memoryThumbCache.get(oldPath));
+    memoryThumbCache.delete(oldPath);
+  }
+  if (memoryThumbCache.has(oldName)) {
+    memoryThumbCache.set(newName, memoryThumbCache.get(oldName));
+    memoryThumbCache.delete(oldName);
+  }
+
+  updateHistoryFileRefs(oldPath, oldName, newPath, newName);
+  return true;
+}
+
+function startGalleryRename(item, titleEl, onRenamed = null) {
+  if (!titleEl || titleEl.querySelector("input")) return;
+  const original = item.name || "";
+  const dot = original.lastIndexOf(".");
+  const hasExt = dot > 0;
+  const base = hasExt ? original.slice(0, dot) : original;
+  const ext = hasExt ? original.slice(dot) : "";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "title-edit-input gallery-title-input";
+  input.dir = "auto";
+  input.value = base;
+  input.maxLength = 120;
+
+  titleEl.textContent = "";
+  titleEl.appendChild(input);
+  titleEl.style.display = "block";
+  titleEl.style.overflow = "visible";
+  input.focus();
+  input.select();
+
+  const restore = (text) => {
+    titleEl.textContent = text;
+    titleEl.style.display = "";
+    titleEl.style.overflow = "";
+    titleEl.setAttribute("title", item.name || "");
+  };
+
+  const commit = async () => {
+    const next = input.value.trim();
+    if (!next || next === base) {
+      restore(original);
+      return;
+    }
+    const newName = next + ext;
+    if (newName === original) {
+      restore(original);
+      return;
+    }
+    try {
+      await renameGalleryFile(item, newName);
+      restore(item.name);
+      onRenamed?.(item);
+      showToast(t("toast-file-renamed") || "File renamed");
+    } catch (e) {
+      console.error("Rename failed:", e);
+      restore(original);
+      showToast(t("toast-rename-fail") || "Failed to rename");
+    }
+  };
+
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      input.blur();
+    } else if (ev.key === "Escape") {
+      input.value = base;
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", commit);
+}
+
 // Queue for asynchronous native / canvas thumbnail extraction
 const thumbQueue = [];
 let activeThumbWorkers = 0;
@@ -999,6 +1169,11 @@ function buildItem(item) {
       <h4 title="${esc(item.name)}">${esc(item.name.length > 34 ? item.name.slice(0, 31) + "..." : item.name)}</h4>
       <p>${item.mtime ? new Date(item.mtime).toLocaleDateString([], { dateStyle: "medium" }) : ""}${formatBytes(item.size) ? " · " + formatBytes(item.size) : ""}</p>
     </div>
+    <button class="gallery-card-ren-btn" type="button" aria-label="${t("aria-rename-title") || "Rename"}" title="${t("aria-rename-title") || "Rename"}">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+        <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+      </svg>
+    </button>
     <button class="gallery-card-del-btn" type="button" aria-label="${t("btn-delete") || "Delete"}" title="${t("btn-delete") || "Delete"}">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
         <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
@@ -1007,6 +1182,13 @@ function buildItem(item) {
   `;
   card.appendChild(thumb);
   card.appendChild(meta);
+
+  meta.querySelector(".gallery-card-ren-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const h4 = meta.querySelector(".gallery-meta-text h4");
+    startGalleryRename(item, h4);
+  });
 
   meta.querySelector(".gallery-card-del-btn")?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1020,6 +1202,12 @@ function buildItem(item) {
   let startY = 0;
 
   const startPress = (e) => {
+    if (
+      e.target.closest(
+        ".gallery-card-del-btn, .gallery-card-ren-btn, input, button",
+      )
+    )
+      return;
     isLongPress = false;
     if (e.touches && e.touches[0]) {
       startX = e.touches[0].clientX;
@@ -1066,7 +1254,12 @@ function buildItem(item) {
   });
 
   card.addEventListener("click", (e) => {
-    if (e.target.closest(".gallery-card-del-btn")) return;
+    if (
+      e.target.closest(
+        ".gallery-card-del-btn, .gallery-card-ren-btn, input",
+      )
+    )
+      return;
     if (isLongPress) {
       e.preventDefault();
       e.stopPropagation();
@@ -1616,6 +1809,11 @@ function openGalleryViewer(item) {
       <p>${esc(item.path)}</p>
     </div>
     <div class="gallery-viewer-actions">
+      <button class="gallery-viewer-ren-btn" type="button" aria-label="${t("aria-rename-title") || "Rename"}" title="${t("aria-rename-title") || "Rename"}">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+          <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+        </svg>
+      </button>
       <button class="gallery-viewer-del-btn" type="button" aria-label="${t("btn-delete") || "Delete"}" title="${t("btn-delete") || "Delete"}">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
           <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
@@ -1623,6 +1821,15 @@ function openGalleryViewer(item) {
       </button>
     </div>
   `;
+
+  header.querySelector(".gallery-viewer-ren-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const h3 = header.querySelector(".gallery-viewer-title h3");
+    const pathP = header.querySelector(".gallery-viewer-title p");
+    startGalleryRename(item, h3, () => {
+      if (pathP) pathP.textContent = item.path || "";
+    });
+  });
 
   header.querySelector(".gallery-viewer-del-btn")?.addEventListener("click", (e) => {
     e.stopPropagation();

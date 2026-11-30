@@ -326,6 +326,56 @@
   min-width: 0;
 }
 
+.history-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-title-row h3 {
+  flex: 1;
+  min-width: 0;
+}
+
+.hist-rename-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted, #777);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: all 0.2s ease;
+}
+
+.hist-rename-btn:hover {
+  color: var(--primary);
+  transform: scale(1.1);
+}
+
+.hist-rename-btn:active {
+  transform: scale(0.9);
+}
+
+.history-info h3:has(.history-title-input) {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+
+.history-title-input {
+  width: 100%;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 4px 8px;
+}
+
 .history-info h3 {
   font-size: 0.9rem;
   font-weight: 600;

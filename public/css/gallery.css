@@ -719,6 +719,65 @@
   flex-shrink: 0;
 }
 
+.gallery-card-ren-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 6px;
+  margin: -6px -4px -6px 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: var(--transition);
+}
+
+.gallery-card-ren-btn:hover {
+  opacity: 1;
+  color: var(--primary);
+  background: rgba(var(--primary-rgb), 0.1);
+}
+
+.gallery-card-ren-btn:active {
+  transform: scale(0.9);
+}
+
+.gallery-viewer-ren-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-main);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transition);
+}
+
+.gallery-viewer-ren-btn:hover {
+  color: var(--primary);
+  background: rgba(var(--primary-rgb), 0.12);
+}
+
+.gallery-viewer-ren-btn:active {
+  transform: scale(0.92);
+}
+
+.gallery-title-input {
+  width: 100%;
+  font-size: inherit;
+  font-weight: inherit;
+  font-family: inherit;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .gallery-viewer-del-btn {
   background: transparent;
   border: none;
