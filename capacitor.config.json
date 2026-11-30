@@ -1,6 +1,6 @@
 {
-  "appId": "com.mori.downloader",
-  "appName": "Mori",
+  "appId": "com.morifix.downloader",
+  "appName": "MoriFix",
   "webDir": "public",
   "plugins": {
     "CapacitorHttp": {

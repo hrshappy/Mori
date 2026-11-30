@@ -5,10 +5,10 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId "com.mori.downloader"
+        applicationId "com.morifix.downloader"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 26
+        versionCode 27
         versionName "4.7.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -54,7 +54,7 @@ android {
     }
     applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "Mori v${variant.versionName}.apk"
+            outputFileName = "MoriFix v${variant.versionName}.apk"
         }
     }
 }

@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Mori</string>
-    <string name="title_activity_main">Mori</string>
-    <string name="package_name">com.mori.downloader</string>
+    <string name="app_name">MoriFix</string>
+    <string name="title_activity_main">MoriFix</string>
+    <string name="package_name">com.morifix.downloader</string>
     <string name="custom_url_scheme">com.mori.downloader</string>
     <string name="notif_channel_download">Mori Background Download</string>
     <string name="notif_channel_download_desc">Keeps Mori active during media download</string>
