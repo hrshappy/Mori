@@ -680,6 +680,20 @@ export async function renameGalleryFile(item, newName) {
   return true;
 }
 
+function galleryNameExists(path) {
+  if (!Filesystem) return Promise.resolve(false);
+  const dirs = ["EXTERNAL_STORAGE", "EXTERNAL", "DOCUMENTS"];
+  return (async () => {
+    for (const d of dirs) {
+      const hit = await Filesystem.stat({ path, directory: d }).catch(
+        () => null,
+      );
+      if (hit) return true;
+    }
+    return false;
+  })();
+}
+
 function startGalleryRename(item, titleEl, onRenamed = null) {
   if (!titleEl || titleEl.querySelector("input")) return;
   const original = item.name || "";
@@ -692,6 +706,10 @@ function startGalleryRename(item, titleEl, onRenamed = null) {
   input.type = "text";
   input.className = "title-edit-input gallery-title-input";
   input.dir = "auto";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.enterKeyHint = "done";
+  input.setAttribute("aria-label", t("aria-rename-title") || "Rename");
   input.value = base;
   input.maxLength = 120;
 
@@ -710,17 +728,37 @@ function startGalleryRename(item, titleEl, onRenamed = null) {
   };
 
   const commit = async () => {
-    const next = input.value.trim();
-    if (!next || next === base) {
+    // Sanitize: strip path separators and illegal filename chars,
+    // collapse whitespace, trim trailing dots/spaces (Windows-safe)
+    const next = input.value
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[. ]+$/, "");
+    if (!next || next.toLowerCase() === base.toLowerCase()) {
       restore(original);
       return;
     }
     const newName = next + ext;
-    if (newName === original) {
+    if (newName.toLowerCase() === original.toLowerCase()) {
       restore(original);
       return;
     }
+
+    const dirPath =
+      item.path && item.path.includes("/")
+        ? item.path.slice(0, item.path.lastIndexOf("/"))
+        : "";
+    const newPath = dirPath ? `${dirPath}/${newName}` : newName;
+
     try {
+      if (await galleryNameExists(newPath)) {
+        showToast(
+          t("toast-file-exists") || "A file with this name already exists",
+        );
+        restore(original);
+        return;
+      }
       await renameGalleryFile(item, newName);
       restore(item.name);
       onRenamed?.(item);
@@ -1828,6 +1866,8 @@ function openGalleryViewer(item) {
     const pathP = header.querySelector(".gallery-viewer-title p");
     startGalleryRename(item, h3, () => {
       if (pathP) pathP.textContent = item.path || "";
+      const fsTitle = overlay.querySelector(".mori-player-fs-title");
+      if (fsTitle) fsTitle.textContent = item.name;
     });
   });
 

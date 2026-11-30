@@ -560,6 +560,7 @@ export default {
   "aria-rename-title": "Rename title",
   "toast-file-renamed": "File renamed",
   "toast-rename-fail": "Failed to rename",
+  "toast-file-exists": "A file with this name already exists",
   "aria-download-avatar": "Download HD avatar",
   "aria-open-profile": "Open profile",
   "btn-live-browser": "Live Browser",

@@ -1,5 +1,6 @@
 // ui.js — history rendering + shared UI state + re-exports
 import { truncate, triggerHaptic } from "./utils/index.js";
+import { t } from "./i18n/index.js";
 import {
   currentLang,
   isEditingHistory,
@@ -128,7 +129,7 @@ function createHistoryCard(
             ${
               isEditingHistory
                 ? ""
-                : `<button class="hist-rename-btn" data-url="${escapeHtml(item.url)}" aria-label="Rename" title="Rename">
+                : `<button class="hist-rename-btn" data-url="${escapeHtml(item.url)}" aria-label="${escapeHtml(t("aria-rename-title") || "Rename")}" title="${escapeHtml(t("aria-rename-title") || "Rename")}">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                   </button>`
             }
@@ -169,6 +170,13 @@ function createHistoryCard(
       input.type = "text";
       input.className = "title-edit-input history-title-input";
       input.dir = "auto";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.enterKeyHint = "done";
+      input.setAttribute(
+        "aria-label",
+        t("aria-rename-title") || "Rename",
+      );
       input.value = original;
       input.maxLength = 120;
       h3.textContent = "";
@@ -184,9 +192,14 @@ function createHistoryCard(
             const hist = JSON.parse(
               localStorage.getItem("mori_history") || "[]",
             );
-            const target = hist.find((h) => h && h.url === item.url);
-            if (target) {
-              target.title = next;
+            let matched = false;
+            for (const h of hist) {
+              if (h && h.url === item.url) {
+                h.title = next;
+                matched = true;
+              }
+            }
+            if (matched) {
               localStorage.setItem("mori_history", JSON.stringify(hist));
               window.dispatchEvent(
                 new CustomEvent("mori_history_updated"),

@@ -560,6 +560,7 @@ export default {
   "aria-rename-title": "重命名标题",
   "toast-file-renamed": "文件已重命名",
   "toast-rename-fail": "重命名失败",
+  "toast-file-exists": "已存在同名文件",
   "aria-download-avatar": "下载高清头像",
   "aria-open-profile": "打开主页",
   "btn-live-browser": "实时浏览器",

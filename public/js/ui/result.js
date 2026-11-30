@@ -808,6 +808,13 @@ export function renderResult(result, originalUrl) {
         input.type = "text";
         input.className = "title-edit-input";
         input.dir = "auto";
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.enterKeyHint = "done";
+        input.setAttribute(
+          "aria-label",
+          t("aria-rename-title") || "Rename title",
+        );
         input.value = original;
         input.maxLength = 120;
         resultTitle.textContent = "";
