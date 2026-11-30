@@ -377,6 +377,9 @@ input[type="text"]:focus {
 
 .title-edit-input {
   flex: 1;
+  width: 100%;
+  display: block;
+  box-sizing: border-box;
   font-size: 1rem;
   font-weight: 600;
   font-family: inherit;
