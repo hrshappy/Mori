@@ -164,10 +164,9 @@ function createHistoryCard(
       e.stopPropagation();
       e.preventDefault();
       const h3 = card.querySelector(".history-title-row h3");
-      if (!h3 || h3.querySelector("input")) return;
+      if (!h3 || h3.querySelector("input, textarea")) return;
       const original = item.title || "";
-      const input = document.createElement("input");
-      input.type = "text";
+      const input = document.createElement("textarea");
       input.className = "title-edit-input history-title-input";
       input.dir = "auto";
       input.autocomplete = "off";
@@ -181,11 +180,17 @@ function createHistoryCard(
       input.maxLength = 120;
       h3.textContent = "";
       h3.appendChild(input);
+      const autoGrow = () => {
+        input.style.height = "auto";
+        input.style.height = input.scrollHeight + "px";
+      };
+      input.addEventListener("input", autoGrow);
       input.focus();
       input.select();
+      autoGrow();
 
       const commit = () => {
-        const next = input.value.trim();
+        const next = input.value.replace(/\s*\n\s*/g, " ").trim();
         if (next && next !== original) {
           item.title = next;
           try {
@@ -231,7 +236,7 @@ function createHistoryCard(
     const startPress = (e) => {
       if (
         e.target.closest(
-          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input",
+          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input, textarea",
         )
       )
         return;
@@ -288,7 +293,7 @@ function createHistoryCard(
     card.addEventListener("click", (e) => {
       if (
         e.target.closest(
-          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input",
+          ".hist-fav-btn, .delete-item-btn, .hist-rename-btn, input, textarea",
         )
       )
         return;

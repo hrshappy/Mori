@@ -695,15 +695,14 @@ function galleryNameExists(path) {
 }
 
 function startGalleryRename(item, titleEl, onRenamed = null) {
-  if (!titleEl || titleEl.querySelector("input")) return;
+  if (!titleEl || titleEl.querySelector("input, textarea")) return;
   const original = item.name || "";
   const dot = original.lastIndexOf(".");
   const hasExt = dot > 0;
   const base = hasExt ? original.slice(0, dot) : original;
   const ext = hasExt ? original.slice(dot) : "";
 
-  const input = document.createElement("input");
-  input.type = "text";
+  const input = document.createElement("textarea");
   input.className = "title-edit-input gallery-title-input";
   input.dir = "auto";
   input.autocomplete = "off";
@@ -717,8 +716,14 @@ function startGalleryRename(item, titleEl, onRenamed = null) {
   titleEl.appendChild(input);
   titleEl.style.display = "block";
   titleEl.style.overflow = "visible";
+  const autoGrow = () => {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+  };
+  input.addEventListener("input", autoGrow);
   input.focus();
   input.select();
+  autoGrow();
 
   const restore = (text) => {
     titleEl.textContent = text;
@@ -731,6 +736,7 @@ function startGalleryRename(item, titleEl, onRenamed = null) {
     // Sanitize: strip path separators and illegal filename chars,
     // collapse whitespace, trim trailing dots/spaces (Windows-safe)
     const next = input.value
+      .replace(/\s*\n\s*/g, " ")
       .replace(/[\\/:*?"<>|\x00-\x1f]/g, "")
       .replace(/\s+/g, " ")
       .trim()
@@ -1242,7 +1248,7 @@ function buildItem(item) {
   const startPress = (e) => {
     if (
       e.target.closest(
-        ".gallery-card-del-btn, .gallery-card-ren-btn, input, button",
+        ".gallery-card-del-btn, .gallery-card-ren-btn, input, textarea, button",
       )
     )
       return;
@@ -1294,7 +1300,7 @@ function buildItem(item) {
   card.addEventListener("click", (e) => {
     if (
       e.target.closest(
-        ".gallery-card-del-btn, .gallery-card-ren-btn, input",
+        ".gallery-card-del-btn, .gallery-card-ren-btn, input, textarea",
       )
     )
       return;

@@ -394,6 +394,15 @@ input[type="text"]:focus {
   letter-spacing: 1px;
 }
 
+textarea.title-edit-input {
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.4;
+  min-height: 2.2em;
+}
+
 .copy-caption-btn {
   background: rgba(var(--primary-rgb, 120, 120, 120), 0.08);
   border: 1px solid var(--primary);

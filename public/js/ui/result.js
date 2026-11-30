@@ -802,10 +802,10 @@ export function renderResult(result, originalUrl) {
       renameTitleBtn.classList.remove("hidden");
       renameTitleBtn.onclick = (e) => {
         e.stopPropagation();
-        if (!resultTitle || resultTitle.querySelector("input")) return;
+        if (!resultTitle || resultTitle.querySelector("input, textarea"))
+          return;
         const original = (result.title || "").trim();
-        const input = document.createElement("input");
-        input.type = "text";
+        const input = document.createElement("textarea");
         input.className = "title-edit-input";
         input.dir = "auto";
         input.autocomplete = "off";
@@ -819,11 +819,17 @@ export function renderResult(result, originalUrl) {
         input.maxLength = 120;
         resultTitle.textContent = "";
         resultTitle.appendChild(input);
+        const autoGrow = () => {
+          input.style.height = "auto";
+          input.style.height = input.scrollHeight + "px";
+        };
+        input.addEventListener("input", autoGrow);
         input.focus();
         input.select();
+        autoGrow();
 
         const commit = () => {
-          const next = input.value.trim();
+          const next = input.value.replace(/\s*\n\s*/g, " ").trim();
           result.title = next || original;
           resultTitle.textContent = truncate(
             (result.title || translations[currentLang]["label-content"])
