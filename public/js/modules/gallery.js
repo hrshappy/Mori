@@ -6,6 +6,7 @@ import {
   triggerHaptic,
 } from "../utils/index.js";
 import { showConfirm } from "./modals.js";
+import { updateDownloadLogPaths } from "./downloadLog.js";
 import { t } from "../i18n/index.js";
 import { createVideoPlayer } from "../components/player.js";
 
@@ -695,6 +696,7 @@ export async function renameGalleryFile(item, newName) {
   }
 
   updateHistoryFileRefs(oldPath, oldName, newPath, newName);
+  updateDownloadLogPaths(oldPath, newPath);
   if (selectedPaths.has(oldPath)) {
     selectedPaths.delete(oldPath);
     selectedPaths.add(newPath);

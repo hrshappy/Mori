@@ -43,6 +43,26 @@ export function recordDownloadAttempt(rec) {
   saveDownloadLog(list);
 }
 
+// Keep log paths valid after a Gallery rename — stale paths would make
+// fileStillExists fail and silently break duplicate detection.
+export function updateDownloadLogPaths(oldPath, newPath) {
+  try {
+    const op = String(oldPath || "").toLowerCase();
+    const on = baseName(oldPath).toLowerCase();
+    const list = getDownloadLog();
+    let changed = false;
+    for (const r of list) {
+      const p = String(r.path || "").toLowerCase();
+      const base = baseName(r.path).toLowerCase();
+      if (p && (p === op || (on && base === on))) {
+        r.path = String(newPath || r.path);
+        changed = true;
+      }
+    }
+    if (changed) saveDownloadLog(list);
+  } catch (_) {}
+}
+
 export function clearDownloadLog() {
   saveDownloadLog([]);
 }
@@ -345,6 +365,31 @@ export async function findDownloadedDuplicate(sourceUrl, type, itemTitle, urlHin
           return { name: r.title || "file", path: r.path || "", via: "size" };
         }
       }
+      // Same size check against the whole-device index — catches files
+      // that were renamed (name no longer matches the title) or never
+      // recorded by Mori. Exact byte-size match is a strong signal.
+      try {
+        const idx = await getLocalMediaIndex();
+        for (const strict of wantTitle ? [true, false] : [false]) {
+          for (const f of idx) {
+            if (!(f.size > 0) || f.size !== len) continue;
+            if (mediaCategory("", f.name) !== cat) continue;
+            if (strict) {
+              const fn = normName(f.name);
+              if (
+                !(
+                  fn &&
+                  (fn === wantTitle ||
+                    fn.endsWith(wantTitle) ||
+                    wantTitle.endsWith(fn))
+                )
+              )
+                continue;
+            }
+            return { name: f.name, path: f.path, via: "device-size" };
+          }
+        }
+      } catch (_) {}
     }
   }
 
