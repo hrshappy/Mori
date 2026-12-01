@@ -15,7 +15,7 @@ import {
 } from "../utils/index.js";
 import { startNativeDownload, renderResult, escapeHtml } from "../ui.js";
 import { cancelCurrentDownload } from "../ui/nativeDownload.js";
-import { showConfirm, hideConfirm } from "./modals.js";
+import { showConfirm, hideConfirm, showInfoModal } from "./modals.js";
 import { saveToHistory, safeSetHistory } from "./history.js";
 import { extractBatchUrls, analyzeUrlSilent } from "./batchManager.js";
 import {
@@ -1034,6 +1034,16 @@ downloadBtn.addEventListener("click", async () => {
       downloadBtn.removeEventListener("click", cancelAnalyzeHandler);
       const errMsg = data?.message || "Unknown error occurred.";
       handleScrapeError(data, data?.statusCode);
+      if (data?.ytError) {
+        // NewPipe-style detailed error dialog
+        const dbg = Array.isArray(data.ytDebug) && data.ytDebug.length
+          ? "\n\n" + data.ytDebug.join("\n")
+          : "";
+        showInfoModal(
+          translations[currentLang]["label-error"] || "Error",
+          errMsg + dbg,
+        );
+      }
       if (loaderText)
         loaderText.textContent =
           translations[currentLang]["label-error"] + ": " + errMsg;

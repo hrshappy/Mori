@@ -136,6 +136,18 @@ const INNERTUBE_CLIENTS = [
     userAgent:
       "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
   },
+  {
+    clientName: "MWEB",
+    clientVersion: "2.20241201",
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 11; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36",
+  },
+  {
+    clientName: "WEB",
+    clientVersion: "2.20241201",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+  },
 ];
 
 function buildDownloadsFromStreamData(sd) {
@@ -169,7 +181,21 @@ function buildDownloadsFromStreamData(sd) {
   return downloads;
 }
 
+// Collect NewPipe-style playability errors so we can explain failures
+function describePlayability(dd) {
+  const ps = dd?.playabilityStatus;
+  if (!ps) return null;
+  const status = ps.status || "UNKNOWN";
+  const reason =
+    ps.reason ||
+    ps.errorScreen?.playerErrorMessageSubtitle?.simpleText ||
+    ps.errorScreen?.subreason?.simpleText ||
+    "";
+  return { status, reason };
+}
+
 async function youtubeInnerTube(videoId) {
+  const failures = [];
   for (const client of INNERTUBE_CLIENTS) {
     try {
       const res = await scraperFetch(
@@ -198,14 +224,49 @@ async function youtubeInnerTube(videoId) {
         }
       }
       const status = dd?.playabilityStatus?.status;
-      if (status !== "OK") continue;
+      if (status !== "OK") {
+        const info = describePlayability(dd);
+        if (info) failures.push(`${client.clientName}: ${info.status}${info.reason ? " — " + info.reason : ""}`);
+        continue;
+      }
       const downloads = buildDownloadsFromStreamData(dd?.streamingData);
-      if (downloads.length) return downloads;
-    } catch (_) {
+      if (downloads.length) return { downloads, failures };
+      failures.push(`${client.clientName}: OK but no streams`);
+    } catch (e) {
+      failures.push(`${client.clientName}: ${e?.message || "network error"}`);
       continue;
     }
   }
-  return null;
+  return { downloads: null, failures };
+}
+
+// Turn InnerTube playability failures into a NewPipe-style user message
+function youTubeErrorMessage(failures) {
+  const text = (failures || []).join(" | ");
+  if (/LOGIN_REQUIRED/i.test(text)) {
+    return "YouTube requires sign-in to confirm you're not a bot. Try switching network (Wi-Fi/mobile data) or VPN, then retry.";
+  }
+  if (/AGE_CHECK|age/i.test(text)) {
+    return "This video is age-restricted and requires a YouTube sign-in.";
+  }
+  if (/VIDEO_UNAVAILABLE|Private video|unavailable/i.test(text)) {
+    return "This video is unavailable or private.";
+  }
+  if (/UNPLAYABLE|not playable/i.test(text)) {
+    return "This video can't be played.";
+  }
+  if (/Copyright|copyright/i.test(text)) {
+    return "This video is blocked due to copyright restrictions.";
+  }
+  if (/members|join this channel/i.test(text)) {
+    return "This video is for channel members only.";
+  }
+  const ytReason = (failures || [])
+    .map((f) => f.split("—").pop()?.trim())
+    .find((r) => r && r.length > 3 && !/network error|no streams/i.test(r));
+  return ytReason
+    ? `YouTube error: ${ytReason}`
+    : "YouTube resolution failed on all methods. Try again later or use a VPN.";
 }
 
 export async function scrapeYouTube(...args) {
@@ -235,7 +296,8 @@ export async function scrapeYouTube(...args) {
   const videoUrl = `https://www.youtube.com/watch?v=${vidMatch[1]}`;
 
   // 1. InnerTube (NewPipe-style) — direct googlevideo URLs, most reliable
-  const itDownloads = await youtubeInnerTube(vidMatch[1]);
+  const itResult = await youtubeInnerTube(vidMatch[1]);
+  const itDownloads = itResult?.downloads;
   if (itDownloads?.length) {
     let title = "YouTube Video";
     let thumbnail = `https://i.ytimg.com/vi/${vidMatch[1]}/hqdefault.jpg`;
@@ -257,8 +319,14 @@ export async function scrapeYouTube(...args) {
     cobaltYouTube(videoUrl, "auto"),
     cobaltYouTube(videoUrl, "audio"),
   ]);
+  const ytErrorMsg = youTubeErrorMessage(itResult?.failures);
   if (!mp4 && !mp3) {
-    return { status: false, message: "YouTube resolution failed" };
+    return {
+      status: false,
+      message: ytErrorMsg,
+      ytError: true,
+      ytDebug: itResult?.failures || [],
+    };
   }
   let title = "YouTube Video";
   let thumbnail = `https://i.ytimg.com/vi/${vidMatch[1]}/hqdefault.jpg`;
@@ -275,7 +343,7 @@ export async function scrapeYouTube(...args) {
   if (!downloads.length) {
     return res && res.requireSource
       ? res
-      : { status: false, message: "YouTube resolution failed" };
+      : { status: false, message: ytErrorMsg, ytError: true };
   }
   return {
     status: true,
