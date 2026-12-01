@@ -34,6 +34,8 @@ export function recordDownloadAttempt(rec) {
     type: String(rec.type || ""),
     sourceUrl: String(rec.sourceUrl || ""),
     success: !!rec.success,
+    skipped: !!rec.skipped,
+    skipReason: rec.skipReason ? String(rec.skipReason).slice(0, 40) : "",
     error: rec.error ? String(rec.error).slice(0, 300) : "",
     path: rec.path ? String(rec.path) : "",
   });
@@ -336,21 +338,36 @@ export function renderDownloadLog() {
   }
   section.classList.remove("hidden");
 
+  const skipReasonLabel = (r) => {
+    const key = `dl-skip-${r.skipReason || "skipped"}`;
+    return t(key) || t("dl-status-skipped") || "Skipped";
+  };
+  const statusChip = (r) => {
+    if (r.skipped)
+      return `<span class="dl-log-status skip">${escapeHtml(skipReasonLabel(r))}</span>`;
+    return r.success
+      ? `<span class="dl-log-status ok">${escapeHtml(t("dl-status-success") || "Success")}</span>`
+      : `<span class="dl-log-status fail">${escapeHtml(t("dl-status-failed") || "Failed")}</span>`;
+  };
+
   const itemsHtml = log
     .slice(0, 30)
     .map((r) => {
-      const ok = r.success;
-      const icon = ok
-        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
-        : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
+      const ok = r.success && !r.skipped;
+      const icon = r.skipped
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16.59 7.58L10 14.17l-3.59-3.58L5 12l5 5 8-8zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>'
+        : ok
+          ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
+          : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
+      const cls = r.skipped ? "skip" : ok ? "ok" : "fail";
       return `
-      <div class="dl-log-item ${ok ? "ok" : "fail"}" data-id="${escapeHtml(r.id)}">
+      <div class="dl-log-item ${cls}" data-id="${escapeHtml(r.id)}">
         <span class="dl-log-icon">${icon}</span>
         <div class="dl-log-info">
           <div class="dl-log-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-          <div class="dl-log-meta">${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${r.error ? ` · <span class="dl-log-err">${escapeHtml(r.error)}</span>` : ""}</div>
+          <div class="dl-log-meta">${statusChip(r)} · ${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${r.error ? ` · <span class="dl-log-err">${escapeHtml(r.error)}</span>` : ""}</div>
         </div>
-        ${ok ? "" : `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(r.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>`}
+        ${ok || r.skipped ? "" : `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(r.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>`}
       </div>`;
     })
     .join("");

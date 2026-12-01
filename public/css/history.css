@@ -646,3 +646,31 @@
   cursor: default;
   pointer-events: none;
 }
+
+/* Download log status chips */
+.dl-log-status {
+  display: inline-block;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.dl-log-status.ok {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+}
+.dl-log-status.fail {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+.dl-log-status.skip {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+.dl-log-item.skip .dl-log-icon {
+  color: #f59e0b;
+}

@@ -82,6 +82,15 @@ export async function startNativeDownload(
     url.startsWith("content://")
   ) {
     showToast(t("toast-already-local"));
+    recordDownloadAttempt({
+      title,
+      url,
+      type,
+      sourceUrl,
+      success: true,
+      skipped: true,
+      skipReason: "local",
+    });
     return { success: true, skipped: true };
   }
 
@@ -437,6 +446,17 @@ export async function startNativeDownload(
             if (cB) cB.textContent = t("dl-download-again") || "DOWNLOAD AGAIN";
           });
           if (skipIt) {
+            recordDownloadAttempt({
+              title: effectiveTitle || title,
+              url,
+              fileUrl: url,
+              type,
+              sourceUrl,
+              success: true,
+              skipped: true,
+              skipReason: "duplicate",
+              path: dup.path || "",
+            });
             return { success: true, skipped: true, duplicate: true, path: dup.path };
           }
         }
@@ -486,6 +506,17 @@ export async function startNativeDownload(
         onConflict,
       );
       if (uniqueRes.skipped) {
+        recordDownloadAttempt({
+          title: effectiveTitle || title,
+          url,
+          fileUrl: url,
+          type,
+          sourceUrl,
+          success: true,
+          skipped: true,
+          skipReason: "exists",
+          path: uniqueRes.path || "",
+        });
         return {
           success: true,
           skipped: true,
