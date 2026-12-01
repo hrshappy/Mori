@@ -39,8 +39,7 @@ import {
   scrapeAppleMusic,
   scrapeFacebook,
   scrapeRedNote,
-  scrapeDouyin,
-  douyinWatermarkMedia,
+  scrapeDouyinCombined,
   scrapeBilibili,
   scrapeThreads,
   scrapeBandcamp,
@@ -175,12 +174,11 @@ downloadBtn.addEventListener("click", async () => {
       };
       const syncMinBar = () => {
         if (!minBar || minBar.classList.contains("hidden")) return;
-        const counter =
-          batchModalCounter?.textContent || "";
-        minBar.textContent = `≡ ${
-          translations[currentLang]?.["batch-modal-title"] ||
-          "Batch Queue"
-        } ${counter}`;
+        // Show just the queue position as a badge on the small button
+        const counter = batchModalCounter?.textContent || "";
+        const m = counter.match(/(\d+)\s*\/\s*(\d+)/);
+        minBar.dataset.count = m ? `${m[1]}/${m[2]}` : "";
+        minBar.textContent = "≡";
       };
       const setMinimized = (on) => {
         window._moriBatchMinimized = !!on;
@@ -1105,26 +1103,8 @@ downloadBtn.addEventListener("click", async () => {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      // Parse method is user-selectable (same selector as batch mode):
-      //   wm      -> official watermark resolver, required to succeed
-      //   default -> standard scraper only (no watermark fallback)
-      //   auto    -> standard scraper, watermark resolver as fallback
-      const pm = getParseMode();
-      if (pm === "wm") {
-        const wm = await douyinWatermarkMedia(url).catch(() => null);
-        data = wm
-          ? { status: true, result: { ...wm, sourceUrl: url } }
-          : {
-              status: false,
-              message:
-                translations[currentLang]?.["dl-douyin-wm-fail"] ||
-                "Douyin watermark parse failed",
-            };
-      } else if (pm === "default") {
-        data = await scrapeDouyin(url, { noWm: true });
-      } else {
-        data = await scrapeDouyin(url);
-      }
+      // Combined resolver: official watermark MP4 + standard downloads
+      data = await scrapeDouyinCombined(url);
     } else if (
       url.includes("bilibili.com") ||
       url.includes("b23.tv") ||

@@ -1,7 +1,6 @@
 import {
   scrapeRedNote,
-  scrapeDouyin,
-  douyinWatermarkMedia,
+  scrapeDouyinCombined,
   scrapeBilibili,
   scrapeThreads,
   scrapeTikTok,
@@ -24,7 +23,6 @@ import {
 } from "../scrapers/index.js";
 
 import { t } from "../i18n/index.js";
-import { getParseMode } from "./parseMode.js";
 import { cleanUrl } from "../utils/index.js";
 import { firstHttpUrl, parseShareText } from "../utils/shareLink.js";
 
@@ -197,27 +195,9 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      // Parse method is user-selectable (same selector as single mode):
-      //   wm      -> official watermark resolver, must succeed (no fallback)
-      //   default -> standard scraper only (no watermark fallback)
-      //   auto    -> watermark first, standard as fallback
-      const mode = getParseMode();
-      if (mode === "default") {
-        data = await scrapeDouyin(url, { noWm: true });
-      } else if (mode === "wm") {
-        const wm = await douyinWatermarkMedia(url).catch(() => null);
-        data = wm
-          ? { status: true, result: { ...wm, sourceUrl: url } }
-          : {
-              status: false,
-              message: t("dl-douyin-wm-fail") || "Douyin watermark parse failed",
-            };
-      } else {
-        const wm = await douyinWatermarkMedia(url).catch(() => null);
-        data = wm
-          ? { status: true, result: { ...wm, sourceUrl: url } }
-          : await scrapeDouyin(url);
-      }
+      // Combined resolver (same as single mode): official watermark MP4
+      // plus the standard scraper's downloads, deduped by URL.
+      data = await scrapeDouyinCombined(url);
     } else if (
       url.includes("bilibili.com") ||
       url.includes("b23.tv") ||

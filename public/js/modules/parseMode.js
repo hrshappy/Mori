@@ -55,11 +55,9 @@ export function detectParsePlatform(url) {
 export function parseModeOptions(platform) {
   switch (platform) {
     case "douyin":
-      return [
-        ["auto", "Auto"],
-        ["wm", "Douyin · Official Watermark"],
-        ["default", "Douyin · Default"],
-      ];
+      // Douyin always uses the combined resolver (watermark + standard)
+      // — no user-selectable method needed.
+      return [["auto", "Auto"]];
     case "youtube":
     case "tiktok":
     case "instagram":

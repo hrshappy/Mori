@@ -722,6 +722,45 @@ async function douyinWatermarkMedia(rawPageUrl) {
 
 export { douyinWatermarkMedia };
 
+// Combined Douyin resolver: official watermark version first, then the
+// standard scraper's downloads appended (deduped by URL). Used by both
+// single and batch modes so every parse offers all available formats.
+export async function scrapeDouyinCombined(url) {
+  const [wm, def] = await Promise.all([
+    douyinWatermarkMedia(url).catch(() => null),
+    scrapeDouyin(url, { noWm: true }).catch(() => null),
+  ]);
+
+  const wmDownloads = (wm?.downloads || [])
+    .filter((d) => /watermark/i.test(d.type || ""))
+    .map((d) => ({ ...d, type: "MP4 (WATERMARK)" }));
+  const defDownloads = def?.result?.downloads || def?.data?.downloads || [];
+
+  const seen = new Set();
+  const downloads = [];
+  for (const d of [...wmDownloads, ...defDownloads]) {
+    const u = String(d?.url || "");
+    if (!u || seen.has(u)) continue;
+    seen.add(u);
+    downloads.push(d);
+  }
+
+  if (!downloads.length) {
+    return def || { status: false, message: "Douyin parse failed" };
+  }
+  const base = def?.result || def?.data || {};
+  return {
+    status: true,
+    result: {
+      title: base.title || wm?.title || "Douyin Video",
+      author: base.author || "",
+      thumbnail: base.thumbnail || wm?.thumbnail || "",
+      downloads,
+      sourceUrl: url,
+    },
+  };
+}
+
 export async function scrapeDouyin(url, opts = {}) {
   const originalUrl = url;
   let targetUrl = url;

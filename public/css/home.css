@@ -1220,19 +1220,39 @@ body.mori-has-fullscreen {
 .batch-minimize-btn:active { opacity: 0.6; }
 .batch-min-bar {
   position: fixed;
-  left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
+  right: 14px;
+  bottom: calc(120px + env(safe-area-inset-bottom, 0px));
   z-index: 9999;
-  padding: 10px 18px;
-  border-radius: 999px;
-  border: 1px solid var(--primary, #4f8cff);
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary, #4f8cff);
   background: var(--surface, #1a1a1a);
-  color: var(--text-main, #eee);
-  font-size: 0.85rem;
-  font-weight: 600;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  color: var(--primary, #4f8cff);
+  font-size: 1.1rem;
+  line-height: 1;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   cursor: pointer;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.batch-min-bar::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary, #4f8cff);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .batch-min-bar:active { opacity: 0.75; }
