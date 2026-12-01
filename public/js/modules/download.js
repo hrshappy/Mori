@@ -31,6 +31,7 @@ import {
   scrapeInstagram,
   setYouTubeSource,
   scrapeYouTube,
+  scrapeYouTubeNewPipe,
   setTwitterSource,
   scrapeTwitter,
   setSpotifySource,
@@ -967,10 +968,7 @@ downloadBtn.addEventListener("click", async () => {
   try {
     let data;
     const pm = getParseMode();
-    const preferServer =
-      pm === "server1" || pm === "server2"
-        ? pm
-        : localStorage.getItem("mori_prefer_server") || "ask";
+    const preferServer = modeToPreferServer(pm);
     if (analyzeCancelled)
       throw Object.assign(new Error("cancelled"), { _isCancelled: true });
     if (url.includes("tiktok.com") || url.includes("tt.site")) {
@@ -1062,6 +1060,9 @@ downloadBtn.addEventListener("click", async () => {
         !isPlaylist && videoMatch?.[1]
           ? `https://www.youtube.com/watch?v=${videoMatch[1]}`
           : url;
+      if (preferServer === "newpipe" && !isPlaylist && videoMatch?.[1]) {
+        data = await scrapeYouTubeNewPipe(targetYouTubeUrl);
+      } else {
       if (isPlaylist) {
         setYouTubeSource("gg");
       } else {
@@ -1103,6 +1104,7 @@ downloadBtn.addEventListener("click", async () => {
         });
         setYouTubeSource(chosen);
         data = await scrapeYouTube(targetYouTubeUrl);
+      }
       }
     } else if (
       url.includes("twitter.com") ||

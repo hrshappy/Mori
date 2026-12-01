@@ -241,9 +241,20 @@ async function innerTubeAttempt(videoId, client, host) {
     return { ok: false, info: describePlayability(dd) };
   }
   const downloads = buildDownloadsFromStreamData(dd?.streamingData);
-  return downloads.length
-    ? { ok: true, downloads }
-    : { ok: false, reason: "no streams" };
+  if (!downloads.length) return { ok: false, reason: "no streams" };
+  const vd = dd?.videoDetails || {};
+  const thumbs = vd?.thumbnail?.thumbnails || [];
+  const thumb = [...thumbs].sort((a, b) => (b.width || 0) - (a.width || 0))[0]
+    ?.url;
+  return {
+    ok: true,
+    downloads,
+    meta: {
+      title: vd?.title || "",
+      author: vd?.author || "",
+      thumbnail: thumb || "",
+    },
+  };
 }
 
 async function youtubeInnerTube(videoId) {
@@ -252,7 +263,7 @@ async function youtubeInnerTube(videoId) {
     for (const client of clients) {
       try {
         const r = await innerTubeAttempt(videoId, client, host);
-        if (r.ok) return { downloads: r.downloads, failures };
+        if (r.ok) return { downloads: r.downloads, meta: r.meta, failures };
         if (r.info)
           failures.push(
             `${client.clientName}: ${r.info.status}${r.info.reason ? " — " + r.info.reason : ""}`,
@@ -275,6 +286,257 @@ async function youtubeInnerTube(videoId) {
     "music.youtube.com",
   );
   return hit || { downloads: null, failures };
+}
+
+// ── NewPipe-style alternative frontends ──────────────────────────────
+// Invidious / Piped public instances, like NewPipe's alternative
+// services. Each returns { downloads, meta } or null.
+const INVIDIOUS_INSTANCES = [
+  "https://yewtu.be",
+  "https://inv.nadeko.net",
+  "https://invidious.nerdvpn.de",
+  "https://iv.melmac.space",
+];
+const PIPED_INSTANCES = [
+  "https://pipedapi.kavin.rocks",
+  "https://pipedapi.adminforge.de",
+  "https://api.piped.private.coffee",
+];
+
+function ytHeightLabel(f) {
+  const h =
+    f?.height ||
+    Number(String(f?.qualityLabel || f?.quality || "").match(/(\d+)p/)?.[1]);
+  return h ? `${h}p` : "";
+}
+
+async function invidiousYouTube(videoId, inst) {
+  const res = await scraperFetch(
+    {
+      url: `${inst}/api/v1/videos/${videoId}`,
+      headers: { Accept: "application/json" },
+    },
+    `Invidious ${inst}`,
+  );
+  let dd = res?.data ?? res;
+  if (typeof dd === "string") {
+    try {
+      dd = JSON.parse(dd);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (!dd || dd.error || !(dd.formatStreams || dd.adaptiveFormats)) return null;
+
+  const seen = new Set();
+  const videos = [];
+  const audios = [];
+  // Muxed formats (audio+video) — directly playable
+  for (const f of dd.formatStreams || []) {
+    if (!f?.url || seen.has(f.url)) continue;
+    seen.add(f.url);
+    const h = ytHeightLabel(f);
+    videos.push({ height: Number(h) || 0, item: { type: h ? `MP4 ${h}` : "MP4", url: f.url } });
+  }
+  for (const f of dd.adaptiveFormats || []) {
+    if (!f?.url || seen.has(f.url)) continue;
+    const mime = String(f.type || "");
+    if (mime.startsWith("video/")) {
+      seen.add(f.url);
+      const h = ytHeightLabel(f);
+      videos.push({
+        height: Number(h) || 0,
+        item: { type: `MP4 ${h || "?"}p (no audio)`, url: f.url },
+      });
+    } else if (mime.startsWith("audio/")) {
+      audios.push({ bitrate: f.bitrate || 0, url: f.url });
+    }
+  }
+  videos.sort((a, b) => b.height - a.height);
+  audios.sort((a, b) => b.bitrate - a.bitrate);
+  const downloads = videos.slice(0, 8).map((v) => v.item);
+  if (audios[0]) downloads.push({ type: "MP3", url: audios[0].url });
+  if (!downloads.length) return null;
+
+  const thumbs = dd.videoThumbnails || [];
+  const thumb = [...thumbs].sort((a, b) => (b.width || 0) - (a.width || 0))[0]
+    ?.url;
+  return {
+    downloads,
+    meta: {
+      title: dd.title || "",
+      author: dd.author || "",
+      thumbnail: thumb || dd.thumbnailUrl || "",
+    },
+  };
+}
+
+async function pipedYouTube(videoId, inst) {
+  const res = await scraperFetch(
+    {
+      url: `${inst}/streams/${videoId}`,
+      headers: { Accept: "application/json" },
+    },
+    `Piped ${inst}`,
+  );
+  let dd = res?.data ?? res;
+  if (typeof dd === "string") {
+    try {
+      dd = JSON.parse(dd);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (!dd || dd.error || !(dd.videoStreams || dd.audioStreams)) return null;
+
+  const seen = new Set();
+  const videos = [];
+  const audios = [];
+  for (const s of dd.videoStreams || []) {
+    if (!s?.url || seen.has(s.url)) continue;
+    seen.add(s.url);
+    const h = ytHeightLabel(s);
+    const noAudio = s.videoOnly ? " (no audio)" : "";
+    videos.push({
+      height: Number(h) || 0,
+      item: { type: `MP4 ${h || "?"}p${noAudio}`, url: s.url },
+    });
+  }
+  for (const s of dd.audioStreams || []) {
+    if (!s?.url || seen.has(s.url)) continue;
+    audios.push({ bitrate: s.bitrate || 0, url: s.url });
+  }
+  videos.sort((a, b) => b.height - a.height);
+  audios.sort((a, b) => b.bitrate - a.bitrate);
+  const downloads = videos.slice(0, 8).map((v) => v.item);
+  if (audios[0]) downloads.push({ type: "MP3", url: audios[0].url });
+  if (!downloads.length) return null;
+
+  return {
+    downloads,
+    meta: {
+      title: dd.title || "",
+      author: dd.uploaderName || "",
+      thumbnail: dd.thumbnailUrl || "",
+    },
+  };
+}
+
+// Race a list of instance attempts — first non-null wins.
+async function firstOk(attempts) {
+  try {
+    return await Promise.any(
+      attempts.map((p) => p.then((r) => (r ? r : Promise.reject(new Error("empty"))))),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+const YT_ID_RE =
+  /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/|music\.youtube\.com\/watch\?v=)([A-Za-z0-9_-]{11})/;
+
+// NewPipe parse method: InnerTube clients → Invidious → Piped → cobalt.
+export async function scrapeYouTubeNewPipe(ytUrl) {
+  const videoId = String(ytUrl || "").match(YT_ID_RE)?.[1];
+  if (!videoId) {
+    return { status: false, message: "Unsupported YouTube URL" };
+  }
+  const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  let fallbackThumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const failures = [];
+
+  // 1. InnerTube (NewPipe's own approach) with metadata
+  const it = await youtubeInnerTube(videoId);
+  if (it?.downloads?.length) {
+    const m = it.meta || {};
+    return {
+      status: true,
+      result: {
+        title: m.title || "YouTube Video",
+        author: m.author || "",
+        thumbnail: m.thumbnail || fallbackThumb,
+        downloads: it.downloads,
+        sourceUrl: watchUrl,
+      },
+    };
+  }
+  failures.push(...(it?.failures || ["InnerTube: failed"]));
+
+  // 2. Invidious instances (parallel race)
+  const inv = await firstOk(
+    INVIDIOUS_INSTANCES.map((inst) =>
+      invidiousYouTube(videoId, inst).catch(() => null),
+    ),
+  );
+  if (inv) {
+    return {
+      status: true,
+      result: {
+        title: inv.meta?.title || "YouTube Video",
+        author: inv.meta?.author || "",
+        thumbnail: inv.meta?.thumbnail || fallbackThumb,
+        downloads: inv.downloads,
+        sourceUrl: watchUrl,
+      },
+    };
+  }
+  failures.push("Invidious: all instances failed");
+
+  // 3. Piped instances (parallel race)
+  const piped = await firstOk(
+    PIPED_INSTANCES.map((inst) =>
+      pipedYouTube(videoId, inst).catch(() => null),
+    ),
+  );
+  if (piped) {
+    return {
+      status: true,
+      result: {
+        title: piped.meta?.title || "YouTube Video",
+        author: piped.meta?.author || "",
+        thumbnail: piped.meta?.thumbnail || fallbackThumb,
+        downloads: piped.downloads,
+        sourceUrl: watchUrl,
+      },
+    };
+  }
+  failures.push("Piped: all instances failed");
+
+  // 4. Cobalt public instance as last resort
+  const [mp4, mp3] = await Promise.all([
+    cobaltYouTube(watchUrl, "auto"),
+    cobaltYouTube(watchUrl, "audio"),
+  ]);
+  if (mp4 || mp3) {
+    const downloads = [];
+    if (mp4) downloads.push({ type: "MP4", url: mp4 });
+    if (mp3) downloads.push({ type: "MP3", url: mp3 });
+    let title = "YouTube Video";
+    try {
+      const oe = await scraperFetch({
+        url: `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
+      });
+      if (oe?.title) title = oe.title;
+      if (oe?.thumbnail_url) fallbackThumb = oe.thumbnail_url;
+    } catch (_) {}
+    return {
+      status: true,
+      result: {
+        title,
+        thumbnail: fallbackThumb,
+        downloads,
+        sourceUrl: watchUrl,
+      },
+    };
+  }
+
+  return {
+    status: false,
+    message: youTubeErrorMessage(failures),
+    ytError: true,
+    ytDebug: failures,
+  };
 }
 
 // Turn InnerTube playability failures into a NewPipe-style user message

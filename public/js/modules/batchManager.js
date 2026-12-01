@@ -8,6 +8,7 @@ import {
   scrapeInstagram,
   setInstagramSource,
   scrapeYouTube,
+  scrapeYouTubeNewPipe,
   setYouTubeSource,
   scrapeTwitter,
   setTwitterSource,
@@ -156,11 +157,15 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
           ? `https://www.youtube.com/watch?v=${videoMatch[1]}`
           : url;
 
+      if (preferServer === "newpipe" && !isPlaylist && videoMatch?.[1]) {
+        data = await scrapeYouTubeNewPipe(targetYouTubeUrl);
+      } else {
       setYouTubeSource(isServer2 ? "mobi" : "gg");
       data = await scrapeYouTube(targetYouTubeUrl);
       if (!data || !data.status) {
         setYouTubeSource(isServer2 ? "gg" : "mobi");
         data = await scrapeYouTube(targetYouTubeUrl);
+      }
       }
     } else if (
       url.includes("twitter.com") ||

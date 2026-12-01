@@ -21,7 +21,8 @@ export function setParseMode(mode) {
 
 // Map a parse mode to the preferServer argument used by scrapers.
 export function modeToPreferServer(mode) {
-  if (mode === "server1" || mode === "server2") return mode;
+  if (mode === "server1" || mode === "server2" || mode === "newpipe")
+    return mode;
   return localStorage.getItem("mori_prefer_server") || "auto";
 }
 
@@ -59,6 +60,12 @@ export function parseModeOptions(platform) {
       // — no user-selectable method needed.
       return [["auto", "Auto"]];
     case "youtube":
+      return [
+        ["auto", "Auto"],
+        ["server1", "Server 1"],
+        ["server2", "Server 2"],
+        ["newpipe", "NewPipe"],
+      ];
     case "tiktok":
     case "instagram":
     case "twitter":
