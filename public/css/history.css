@@ -608,3 +608,41 @@
   -webkit-line-clamp: unset !important;
   line-clamp: unset !important;
 }
+
+/* History multi-select (edit mode) */
+.hist-selectable {
+  cursor: pointer;
+}
+
+.hist-check-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border, #444);
+  background: transparent;
+  color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: var(--transition, all 0.2s ease);
+}
+
+.hist-check-btn.on {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary, #fff);
+}
+
+.history-item.hist-selected {
+  background: rgba(var(--primary-rgb, 99, 102, 241), 0.12);
+  outline: 1.5px solid var(--primary);
+}
+
+.hist-delsel-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}

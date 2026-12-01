@@ -1,6 +1,7 @@
 // ui.js — history rendering + shared UI state + re-exports
-import { truncate, triggerHaptic } from "./utils/index.js";
+import { truncate, triggerHaptic, Filesystem } from "./utils/index.js";
 import { t } from "./i18n/index.js";
+import { showConfirm } from "./modules/modals.js";
 import {
   currentLang,
   isEditingHistory,
@@ -33,6 +34,84 @@ export function setUIState(state) {
 
 let historyObserver = null;
 const BATCH_SIZE = 25;
+
+// History multi-select state (edit mode)
+const historySelected = new Set();
+let lastRenderedHistory = [];
+let lastHistoryCbs = null;
+
+function updateHistoryBatchBar() {
+  const bar = document.getElementById("historyActions");
+  if (!bar) return;
+  const delBtn = bar.querySelector(".hist-delsel-btn");
+  const selBtn = bar.querySelector(".hist-selall-btn");
+  const count = historySelected.size;
+  const total = lastRenderedHistory.length;
+  if (delBtn) {
+    delBtn.disabled = count === 0;
+    delBtn.textContent = `${t("history-delete-selected") || "Delete Selected"} (${count})`;
+  }
+  if (selBtn) {
+    const allSelected = total > 0 && count >= total;
+    selBtn.textContent = allSelected
+      ? t("history-deselect-all") || "Deselect All"
+      : t("history-select-all") || "Select All";
+  }
+}
+
+function toggleHistorySelectAll() {
+  const total = lastRenderedHistory.length;
+  if (total === 0) return;
+  if (historySelected.size >= total) {
+    historySelected.clear();
+  } else {
+    historySelected.clear();
+    for (const h of lastRenderedHistory) {
+      if (h && h.url) historySelected.add(h.url);
+    }
+  }
+  if (lastHistoryCbs) {
+    renderHistory(lastHistoryCbs.onItemClick, lastHistoryCbs.onDeleteClick);
+  }
+}
+
+async function deleteSelectedHistoryItems() {
+  const urls = new Set(historySelected);
+  if (!urls.size) return;
+  const hist = JSON.parse(localStorage.getItem("mori_history") || "[]");
+  const removed = hist.filter((h) => h && urls.has(h.url));
+  if (!removed.length) {
+    historySelected.clear();
+    if (lastHistoryCbs) {
+      renderHistory(lastHistoryCbs.onItemClick, lastHistoryCbs.onDeleteClick);
+    }
+    return;
+  }
+  showConfirm(
+    t("btn-delete") || "Delete",
+    `${t("history-delete-selected-confirm") || "Delete selected items?"} (${removed.length})`,
+    async () => {
+      const thumbs = [];
+      for (const item of removed) {
+        thumbs.push(item.thumbnail, item.localThumbnail);
+        for (const f of item.localFiles || []) thumbs.push(f.thumbnail);
+      }
+      for (const th of thumbs) {
+        if (th && th.startsWith("thumb_") && Filesystem) {
+          try {
+            await Filesystem.deleteFile({ path: th, directory: "CACHE" });
+          } catch (_) {}
+        }
+      }
+      const remaining = hist.filter((h) => !(h && urls.has(h.url)));
+      localStorage.setItem("mori_history", JSON.stringify(remaining));
+      historySelected.clear();
+      if (lastHistoryCbs) {
+        renderHistory(lastHistoryCbs.onItemClick, lastHistoryCbs.onDeleteClick);
+      }
+    },
+  );
+}
 
 function createHistoryCard(
   item,
@@ -125,7 +204,7 @@ function createHistoryCard(
     </div>
     <div class="history-info">
         <div class="history-title-row">
-            <h3>${truncate(escapeHtml(item.title), 60)}</h3>
+            <h3>${escapeHtml(item.title || "")}</h3>
             ${
               isEditingHistory
                 ? ""
@@ -138,7 +217,9 @@ function createHistoryCard(
     </div>
     ${
       isEditingHistory
-        ? `<button class="delete-item-btn" data-url="${escapeHtml(item.url)}">×</button>`
+        ? `<button class="hist-check-btn ${historySelected.has(item.url) ? "on" : ""}" data-url="${escapeHtml(item.url)}" aria-label="Select">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          </button>`
         : `<button class="hist-fav-btn ${item.favorite ? "active" : ""}" data-url="${escapeHtml(item.url)}" aria-label="Favorite" title="${item.favorite ? "Favorited" : "Favorite"}">
             <svg class="heart-icon" viewBox="0 0 24 24" width="18" height="18" fill="${item.favorite ? "#ff3b5c" : "none"}" stroke="${item.favorite ? "#ff3b5c" : "currentColor"}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
@@ -212,7 +293,7 @@ function createHistoryCard(
             }
           } catch (_) {}
         }
-        h3.textContent = truncate(item.title || original, 60);
+        h3.textContent = item.title || original;
       };
       input.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter") {
@@ -306,19 +387,24 @@ function createHistoryCard(
       onItemClick(item);
     });
   } else {
-    card.style.cursor = "pointer";
+    if (historySelected.has(item.url)) card.classList.add("hist-selected");
+    card.classList.add("hist-selectable");
     card.addEventListener("click", (e) => {
       e.stopPropagation();
-      onDeleteClick(item.url);
+      e.preventDefault();
+      const url = item.url;
+      const checkBtn = card.querySelector(".hist-check-btn");
+      if (historySelected.has(url)) {
+        historySelected.delete(url);
+      } else {
+        historySelected.add(url);
+      }
+      const on = historySelected.has(url);
+      card.classList.toggle("hist-selected", on);
+      checkBtn?.classList.toggle("on", on);
+      triggerHaptic?.();
+      updateHistoryBatchBar();
     });
-    const delBtn = card.querySelector(".delete-item-btn");
-    if (delBtn) {
-      delBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onDeleteClick(item.url);
-      });
-    }
   }
 
   return card;
@@ -329,6 +415,7 @@ export function renderHistory(onItemClick, onDeleteClick) {
     window.checkAndMergePendingHistorySync();
   }
   const rawHistory = JSON.parse(localStorage.getItem("mori_history") || "[]");
+  lastHistoryCbs = { onItemClick, onDeleteClick };
   // Sort favorites to the top (most recently favorited first), then non-favorites
   const history = [...rawHistory].sort((a, b) => {
     if (a.favorite && !b.favorite) return -1;
@@ -341,6 +428,8 @@ export function renderHistory(onItemClick, onDeleteClick) {
     }
     return 0;
   });
+  lastRenderedHistory = history;
+  if (!isEditingHistory) historySelected.clear();
 
   const historyPage = document.getElementById("historyPage");
   const editHistoryBtn = document.getElementById("editHistoryBtn");
@@ -383,6 +472,23 @@ export function renderHistory(onItemClick, onDeleteClick) {
   if (isEditingHistory) {
     editHistoryBtn?.classList.add("hidden");
     historyActions?.classList.remove("hidden");
+    if (historyActions && !historyActions.querySelector(".hist-selall-btn")) {
+      const selAllBtn = document.createElement("button");
+      selAllBtn.className = "clear-all-btn hist-selall-btn";
+      selAllBtn.type = "button";
+      selAllBtn.addEventListener("click", toggleHistorySelectAll);
+      const delSelBtn = document.createElement("button");
+      delSelBtn.className = "clear-all-btn hist-delsel-btn";
+      delSelBtn.type = "button";
+      delSelBtn.disabled = true;
+      delSelBtn.addEventListener("click", deleteSelectedHistoryItems);
+      historyActions.insertBefore(selAllBtn, historyActions.firstChild);
+      historyActions.insertBefore(
+        delSelBtn,
+        historyActions.children[1] || null,
+      );
+    }
+    updateHistoryBatchBar();
   } else {
     editHistoryBtn?.classList.remove("hidden");
     historyActions?.classList.add("hidden");
