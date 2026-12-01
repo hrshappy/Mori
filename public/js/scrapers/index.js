@@ -402,6 +402,83 @@ export async function scrapeBilibili(...args) { return (await loadCoreScrapers()
 export async function scrapePixiv(...args) { return (await loadCoreScrapers()).scrapePixiv(...args); }
 export async function scrapeRedNote(...args) { return (await loadCoreScrapers()).scrapeRedNote(...args); }
 
+// Extract the first balanced {...} JSON object after a marker like
+// "window._ROUTER_DATA" in a server-rendered page.
+function extractJsonAfter(html, marker) {
+  const i = String(html || "").indexOf(marker);
+  if (i === -1) return null;
+  let s = String(html).slice(i + marker.length).trimStart();
+  if (s.startsWith("=")) s = s.slice(1).trimStart();
+  let depth = 0,
+    inStr = false,
+    esc = false,
+    end = -1;
+  for (let j = 0; j < s.length; j++) {
+    const c = s[j];
+    if (esc) {
+      esc = false;
+      continue;
+    }
+    if (c === "\\") {
+      esc = true;
+      continue;
+    }
+    if (c === '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) {
+        end = j + 1;
+        break;
+      }
+    }
+  }
+  if (end === -1) return null;
+  try {
+    return JSON.parse(s.slice(0, end));
+  } catch (_) {
+    return null;
+  }
+}
+
+// Find the aweme detail object inside _ROUTER_DATA / _SSR_DATA payloads.
+function findAwemeDetail(obj, seen = new Set()) {
+  if (!obj || typeof obj !== "object" || seen.has(obj)) return null;
+  seen.add(obj);
+  if (obj.videoInfoRes) {
+    const vir = obj.videoInfoRes;
+    const it = (vir.item_list || [])[0] || vir.aweme_detail || null;
+    if (it) return it;
+  }
+  if (obj.aweme_detail) return obj.aweme_detail;
+  if (Array.isArray(obj.item_list) && obj.item_list[0]?.aweme_id) {
+    return obj.item_list[0];
+  }
+  for (const k in obj) {
+    const hit = findAwemeDetail(obj[k], seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function extractAwemeFromPage(html) {
+  for (const marker of [
+    "window._ROUTER_DATA",
+    "window._SSR_DATA",
+    "window._RENDER_DATA",
+    "window.__INIT_PROPS__",
+  ]) {
+    const obj = extractJsonAfter(html, marker);
+    const aw = obj && findAwemeDetail(obj);
+    if (aw) return aw;
+  }
+  return null;
+}
+
 // Douyin watermark-preserving resolver: tries iesdouyin iteminfo API,
 // then the share-page HTML for playwm/play_addr URLs (watermarked variants).
 async function douyinWatermarkMedia(pageUrl) {
@@ -478,45 +555,121 @@ async function douyinWatermarkMedia(pageUrl) {
       }
     } catch (_) {}
 
-    // 2. Share page HTML fallback — look for playwm/play_addr url_list
+    // 2. Share page fallback — the page only embeds video data once the
+    // first hit has set a `ttwid` cookie, so request twice and replay it.
     if (!downloads.length) {
       try {
-        const page = await scraperFetch(
-          {
-            url: `https://www.iesdouyin.com/share/video/${id}/`,
-            headers: { ...headers, Accept: "text/html" },
-            rawResponse: true,
-          },
-          "Douyin WM page",
-        );
-        const html = typeof page?.data === "string" ? page.data : "";
-        const grab = (key) => {
-          const re = new RegExp(
-            `"${key}"[\\s\\S]{0,600}?"url_list"\\s*:\\s*\\[\\s*"([^"]+)"`,
+        const shareUrl = `https://www.iesdouyin.com/share/video/${id}/`;
+        let html = "";
+        let cookie = "";
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const page = await scraperFetch(
+            {
+              url: shareUrl,
+              headers: {
+                ...headers,
+                Accept: "text/html",
+                ...(cookie ? { Cookie: cookie } : {}),
+              },
+              rawResponse: true,
+            },
+            "Douyin WM page",
           );
-          const m = html.match(re);
-          return m ? unesc(m[1]) : "";
-        };
-        // Watermark URL is required for this resolver to count as success
-        const wmUrl = grab("playwm") || grab("play_addr");
-        const cleanUrl = grab("download_addr");
-        if (wmUrl) {
-          downloads.push({
-            type: "MP4 (watermark)",
-            url: wmUrl,
-            headers: dlHeaders,
-          });
+          html = typeof page?.data === "string" ? page.data : "";
+          if (/videoInfoRes|play_addr|playwm/.test(html)) break;
+          const hdrs = page?.headers || {};
+          const sc = String(
+            hdrs["set-cookie"] ||
+              hdrs["Set-Cookie"] ||
+              Object.entries(hdrs).find(
+                ([k]) => String(k).toLowerCase() === "set-cookie",
+              )?.[1] ||
+              "",
+          );
+          const tm = sc.match(/ttwid=([^;\s]+)/);
+          if (tm) cookie = `ttwid=${tm[1]}`;
+          else break;
         }
-        if (cleanUrl && cleanUrl !== wmUrl) {
-          downloads.push({
-            type: "MP4",
-            url: cleanUrl,
-            headers: dlHeaders,
-          });
-        }
-        if (!title) {
-          title =
-            html.match(/<title>([^<]+)<\/title>/)?.[1]?.trim() || "";
+        if (html) {
+          const aw = extractAwemeFromPage(html);
+          if (aw) {
+            title = title || aw.desc || "";
+            cover =
+              cover ||
+              fix(aw.video?.cover?.url_list?.[0] || "") ||
+              fix(aw.video?.origin_cover?.url_list?.[0] || "");
+            const v = aw.video || {};
+            // play_addr on the share page IS the playwm (watermarked) URL
+            const wmUrl = fix(
+              (v.play_addr?.url_list || [])[0] ||
+                (v.playwm?.url_list || [])[0] ||
+                "",
+            );
+            const brUrl = fix(
+              [...(v.bit_rate || [])]
+                .reverse()
+                .map((b) => b?.play_addr?.url_list?.[0])
+                .find(Boolean) || "",
+            );
+            let vid = v.play_addr?.uri || "";
+            if (!vid) {
+              const vm = wmUrl.match(/video_id=([^&]+)/);
+              if (vm) vid = vm[1];
+            }
+            const cleanUrl = vid
+              ? `https://aweme.snssdk.com/aweme/v1/play/?video_id=${vid}`
+              : "";
+            if (wmUrl) {
+              downloads.push({
+                type: "MP4 (watermark)",
+                url: wmUrl,
+                headers: dlHeaders,
+              });
+            }
+            if (brUrl && brUrl !== wmUrl) {
+              downloads.push({
+                type: "MP4 (watermark · HQ)",
+                url: brUrl,
+                headers: dlHeaders,
+              });
+            }
+            if (cleanUrl && cleanUrl !== wmUrl) {
+              downloads.push({
+                type: "MP4",
+                url: cleanUrl,
+                headers: dlHeaders,
+              });
+            }
+          } else {
+            const grab = (key) => {
+              const re = new RegExp(
+                `"${key}"[\\s\\S]{0,600}?"url_list"\\s*:\\s*\\[\\s*"([^"]+)"`,
+              );
+              const m = html.match(re);
+              return m ? unesc(m[1]) : "";
+            };
+            // Watermark URL is required for this resolver to count as success
+            const wmUrl = grab("playwm") || grab("play_addr");
+            const cleanUrl = grab("download_addr");
+            if (wmUrl) {
+              downloads.push({
+                type: "MP4 (watermark)",
+                url: wmUrl,
+                headers: dlHeaders,
+              });
+            }
+            if (cleanUrl && cleanUrl !== wmUrl) {
+              downloads.push({
+                type: "MP4",
+                url: cleanUrl,
+                headers: dlHeaders,
+              });
+            }
+          }
+          if (!title) {
+            title =
+              html.match(/<title>([^<]+)<\/title>/)?.[1]?.trim() || "";
+          }
         }
       } catch (_) {}
     }
