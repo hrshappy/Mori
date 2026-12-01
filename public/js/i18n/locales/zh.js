@@ -329,6 +329,8 @@ export default {
   "dl-skip-duplicate": "跳过 · 内容重复",
   "dl-skip-exists": "跳过 · 文件已存在",
   "dl-skip-local": "跳过 · 已是本地文件",
+  "dl-dup-removed": "检测到重复文件，已删除新下载的副本",
+  "dl-douyin-wm-fail": "抖音水印解析失败",
   "history-select-all": "全选",
   "history-deselect-all": "取消全选",
   "history-delete-selected": "删除所选",

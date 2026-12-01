@@ -454,8 +454,11 @@ async function douyinWatermarkMedia(pageUrl) {
             "",
         );
         const v = aw.video || {};
+        // The watermarked (playwm) URL is mandatory — without it this
+        // resolver has nothing official to offer.
         const wmUrl = fix(
-          (v.playwm?.url_list || v.play_addr?.url_list || [])[0] || "",
+          (v.playwm?.url_list || [])[0] ||
+            fix((v.play_addr?.url_list || [])[0] || ""),
         );
         const cleanUrl = fix((v.download_addr?.url_list || [])[0] || "");
         if (wmUrl) {
@@ -494,6 +497,7 @@ async function douyinWatermarkMedia(pageUrl) {
           const m = html.match(re);
           return m ? unesc(m[1]) : "";
         };
+        // Watermark URL is required for this resolver to count as success
         const wmUrl = grab("playwm") || grab("play_addr");
         const cleanUrl = grab("download_addr");
         if (wmUrl) {
@@ -531,7 +535,7 @@ async function douyinWatermarkMedia(pageUrl) {
 
 export { douyinWatermarkMedia };
 
-export async function scrapeDouyin(url, ...rest) {
+export async function scrapeDouyin(url, opts = {}) {
   const originalUrl = url;
   let targetUrl = url;
 
@@ -565,6 +569,7 @@ export async function scrapeDouyin(url, ...rest) {
   }
 
   const c = await loadCoreScrapers();
+  const rest = opts?.args || [];
   let res;
   try {
     res = await c.scrapeDouyin(targetUrl, ...rest);
@@ -578,7 +583,8 @@ export async function scrapeDouyin(url, ...rest) {
   }
 
   // Watermark-preserving fallback when the main scraper fails
-  if (!res || !res.status) {
+  // (skipped entirely when caller asked for the default method only)
+  if ((!res || !res.status) && !opts?.noWm) {
     const wm = await douyinWatermarkMedia(targetUrl || originalUrl);
     if (wm) {
       res = {

@@ -18,6 +18,11 @@ import { cancelCurrentDownload } from "../ui/nativeDownload.js";
 import { showConfirm, hideConfirm, showInfoModal } from "./modals.js";
 import { saveToHistory, safeSetHistory } from "./history.js";
 import { extractBatchUrls, analyzeUrlSilent } from "./batchManager.js";
+import {
+  getParseMode,
+  modeToPreferServer,
+  refreshParseModeSelect,
+} from "./parseMode.js";
 import { findDownloadedDuplicate } from "./downloadLog.js";
 import {
   setTikTokSource,
@@ -134,12 +139,13 @@ downloadBtn.addEventListener("click", async () => {
 
     if (!(await enforceNetworkGuards())) return;
 
-    const batchMode =
-      localStorage.getItem("mori_batch_parse_mode") || "auto";
-    const preferServer =
-      batchMode === "server1" || batchMode === "server2"
-        ? batchMode
-        : localStorage.getItem("mori_prefer_server") || "auto";
+    const batchParseMode = getParseMode();
+    const preferServer = modeToPreferServer(batchParseMode);
+    // Hide the parse-method selector while analysis runs — it reappears
+    // with platform-specific options once parsing finishes.
+    document.getElementById("parseModeSelect")?.classList.add("hidden");
+    window._moriBatchAnalyzing = true;
+    window._moriBatchParsed = false;
 
     if (batchModalOverlay && batchProgressList) {
       batchProgressList.innerHTML = "";
@@ -301,6 +307,11 @@ downloadBtn.addEventListener("click", async () => {
           }
         }
       }
+
+      window._moriBatchAnalyzing = false;
+      window._moriBatchParsed = true;
+      // Parse finished — reveal the platform-specific method selector
+      refreshParseModeSelect(true);
 
       if (!batchCancelled && batchResults.length > 0 && batchDownloadAllBtn) {
         const dlAllText =
@@ -725,6 +736,9 @@ downloadBtn.addEventListener("click", async () => {
     return;
   }
 
+  // Single mode: make sure the selector reflects this URL's platform
+  refreshParseModeSelect(false);
+
   const rawUrl = urlInput.value.trim();
 
   if (!rawUrl) return;
@@ -787,7 +801,11 @@ downloadBtn.addEventListener("click", async () => {
 
   try {
     let data;
-    const preferServer = localStorage.getItem("mori_prefer_server") || "ask";
+    const pm = getParseMode();
+    const preferServer =
+      pm === "server1" || pm === "server2"
+        ? pm
+        : localStorage.getItem("mori_prefer_server") || "ask";
     if (analyzeCancelled)
       throw Object.assign(new Error("cancelled"), { _isCancelled: true });
     if (url.includes("tiktok.com") || url.includes("tt.site")) {
@@ -1019,12 +1037,23 @@ downloadBtn.addEventListener("click", async () => {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      // Server 2 = official watermark-preserving resolver first
-      if (preferServer === "server2") {
+      // Parse method is user-selectable (same selector as batch mode):
+      //   wm      -> official watermark resolver, required to succeed
+      //   default -> standard scraper only (no watermark fallback)
+      //   auto    -> standard scraper, watermark resolver as fallback
+      const pm = getParseMode();
+      if (pm === "wm") {
         const wm = await douyinWatermarkMedia(url).catch(() => null);
         data = wm
           ? { status: true, result: { ...wm, sourceUrl: url } }
-          : await scrapeDouyin(url);
+          : {
+              status: false,
+              message:
+                translations[currentLang]?.["dl-douyin-wm-fail"] ||
+                "Douyin watermark parse failed",
+            };
+      } else if (pm === "default") {
+        data = await scrapeDouyin(url, { noWm: true });
       } else {
         data = await scrapeDouyin(url);
       }

@@ -329,6 +329,8 @@ export default {
   "dl-skip-duplicate": "SKIPPED · DUPLICATE",
   "dl-skip-exists": "SKIPPED · FILE EXISTS",
   "dl-skip-local": "SKIPPED · ALREADY LOCAL",
+  "dl-dup-removed": "Duplicate file removed — already downloaded",
+  "dl-douyin-wm-fail": "Douyin watermark parse failed",
   "history-select-all": "Select All",
   "history-deselect-all": "Deselect All",
   "history-delete-selected": "Delete Selected",

@@ -22,6 +22,8 @@ import { handlePostDownload } from "../downloader/postProcess.js";
 import {
   recordDownloadAttempt,
   findDownloadedDuplicate,
+  findDuplicateByFingerprint,
+  getStoredFileSize,
 } from "../modules/downloadLog.js";
 import { showConfirm } from "../modules/modals.js";
 import { downloadBubble } from "./downloadBubble.js";
@@ -34,6 +36,46 @@ export function cancelCurrentDownload() {
 
 // Expose globally so cancellation can be called from anywhere
 window._moriCancelDownload = cancelCurrentDownload;
+
+// Delete a just-saved file by whatever path/URI form it was recorded in.
+async function deleteStoredFile(pathOrUri) {
+  const raw = String(pathOrUri || "");
+  if (!raw) return false;
+  if (window.MoriMainBridge?.deleteFile) {
+    try {
+      if (window.MoriMainBridge.deleteFile(raw)) return true;
+      if (!raw.startsWith("/")) {
+        if (
+          window.MoriMainBridge.deleteFile(
+            "/storage/emulated/0/" + raw.replace(/^\/+/, ""),
+          )
+        )
+          return true;
+      }
+    } catch (_) {}
+  }
+  if (Filesystem) {
+    let clean = raw
+      .replace(/^file:\/\//, "")
+      .replace(/^content:\/\/[^/]+\//, "")
+      .replace(/^.*\/storage\/emulated\/0\//, "")
+      .replace(/^\//, "");
+    try {
+      clean = decodeURIComponent(clean);
+    } catch (_) {}
+    for (const d of ["EXTERNAL_STORAGE", "DOCUMENTS", "EXTERNAL"]) {
+      try {
+        await Filesystem.deleteFile({ path: clean, directory: d });
+        return true;
+      } catch (_) {}
+    }
+    try {
+      await Filesystem.deleteFile({ path: clean });
+      return true;
+    } catch (_) {}
+  }
+  return false;
+}
 
 function handleCancelCleanup(btn, originalContent, progressContainer) {
   if (btn) {
@@ -679,6 +721,49 @@ export async function startNativeDownload(
       window._moriActiveSimInterval = null;
     }
 
+    // Post-download fingerprint check: if an identical file (same byte
+    // size, matching title/category) already exists on device, this copy
+    // is a duplicate — delete it and record a skip instead of success.
+    try {
+      const fpPath = savedFile?.path || savedFile?.uri || "";
+      const fpSize = fpPath ? await getStoredFileSize(fpPath) : 0;
+      if (fpSize > 0) {
+        const fpDup = await findDuplicateByFingerprint(
+          fpSize,
+          type,
+          effectiveTitle || title,
+          fpPath,
+        );
+        if (fpDup) {
+          await deleteStoredFile(fpPath);
+          recordDownloadAttempt({
+            title: effectiveTitle || title,
+            url,
+            fileUrl: actualDownloadUrl,
+            type,
+            sourceUrl,
+            success: true,
+            skipped: true,
+            skipReason: "duplicate",
+            path: fpDup.path || "",
+            size: fpSize,
+          });
+          downloadBubble.cancelDownload(dlId);
+          handleCancelCleanup(btn, originalContent, progressContainer);
+          showToast(
+            t("dl-dup-removed") ||
+              "Duplicate file removed — already downloaded",
+          );
+          return {
+            success: true,
+            skipped: true,
+            duplicate: true,
+            path: fpDup.path || "",
+          };
+        }
+      }
+    } catch (_) {}
+
     updateProgress(100, t("status-saved"));
     downloadBubble.completeDownload(dlId, t("status-saved"));
 
@@ -715,6 +800,7 @@ export async function startNativeDownload(
       success: postRes?.success !== false,
       error: postRes?.success === false ? postRes?.error || "" : "",
       path: postRes?.path || savedFile?.uri || "",
+      size: await getStoredFileSize(postRes?.path || savedFile?.uri || ""),
     });
     return postRes;
   } catch (err) {

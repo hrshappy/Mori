@@ -38,6 +38,7 @@ export function recordDownloadAttempt(rec) {
     skipReason: rec.skipReason ? String(rec.skipReason).slice(0, 40) : "",
     error: rec.error ? String(rec.error).slice(0, 300) : "",
     path: rec.path ? String(rec.path) : "",
+    size: Number(rec.size) > 0 ? Number(rec.size) : 0,
   });
   saveDownloadLog(list);
 }
@@ -129,21 +130,18 @@ function nameMatches(candidate, itemTitle) {
   });
 }
 
-async function fileStillExists(path) {
+// Stat a stored path (any recorded format) — returns the stat object or null.
+async function statStoredPath(raw) {
   try {
-    const raw = String(path || "");
-    if (!raw) return false;
-    // content:// URIs can't be stat'ed — assume the file is still there
-    if (raw.startsWith("content://")) return true;
+    const s = String(raw || "");
+    if (!s || s.startsWith("content://")) return null;
     const FS = window.Capacitor?.Plugins?.Filesystem || Filesystem;
-    if (!FS?.stat) return true; // can't verify -> assume exists
-    let clean = raw
+    if (!FS?.stat) return null;
+    let clean = s
       .replace(/^file:\/\//, "")
       .replace(/^.*\/storage\/emulated\/0\//, "")
       .replace(/^storage\/emulated\/0\//, "")
       .replace(/^\//, "");
-    // Try path variants — stored paths may be relative to Download/ or
-    // lack the Download/ prefix depending on when they were recorded.
     const variants = [clean];
     if (!/^download\//i.test(clean)) variants.push("Download/" + clean);
     variants.push(clean.replace(/^download\//i, ""));
@@ -152,18 +150,57 @@ async function fileStillExists(path) {
         const hit = await FS.stat({ path: v, directory: d }).catch(
           () => null,
         );
-        if (hit) return true;
+        if (hit) return hit;
       }
     }
-    // Last resort: bare path / absolute path stat
     const hit2 = await FS.stat({ path: clean }).catch(() => null);
-    if (hit2) return true;
-    const hit3 = await FS.stat({
+    if (hit2) return hit2;
+    return await FS.stat({
       path: "/storage/emulated/0/" + clean,
     }).catch(() => null);
-    return !!hit3;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Byte size of a stored path, or 0 when it can't be determined.
+export async function getStoredFileSize(path) {
+  const st = await statStoredPath(path);
+  const n = Number(st?.size);
+  return n > 0 ? n : 0;
+}
+
+async function fileStillExists(path) {
+  try {
+    const raw = String(path || "");
+    if (!raw) return false;
+    // content:// URIs can't be stat'ed — assume the file is still there
+    if (raw.startsWith("content://")) return true;
+    const FS = window.Capacitor?.Plugins?.Filesystem || Filesystem;
+    if (!FS?.stat) return true; // can't verify -> assume exists
+    return !!(await statStoredPath(raw));
   } catch (_) {
     return true;
+  }
+}
+
+// Content-Length of a remote media URL via a 1-byte range request.
+async function fetchContentLength(url) {
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(url, {
+      method: "GET",
+      headers: { Range: "bytes=0-0" },
+      signal: ctrl.signal,
+    });
+    clearTimeout(to);
+    const m = String(r.headers.get("content-range") || "").match(/\/(\d+)\s*$/);
+    if (m) return Number(m[1]);
+    const cl = Number(r.headers.get("content-length")) || 0;
+    return cl > 1 ? cl : 0;
+  } catch (_) {
+    return 0;
   }
 }
 
@@ -215,6 +252,64 @@ export async function findDownloadedDuplicate(sourceUrl, type, itemTitle, urlHin
   for (const c of pool) {
     if (!c.path || (await fileStillExists(c.path))) {
       return { name: c.name || "file", path: c.path || "" };
+    }
+  }
+
+  // Size-fingerprint pass: share links get regenerated constantly, so the
+  // page URL often differs for the same video. Compare the remote file's
+  // content length against sizes recorded for previous successful
+  // downloads of the same media category (+ title match when known).
+  if (urlHint) {
+    const len = await fetchContentLength(urlHint);
+    if (len > 0) {
+      for (const r of getDownloadLog()) {
+        if (!r.success || !r.size || Number(r.size) !== len) continue;
+        if (mediaCategory(r.type, r.fileUrl || r.url) !== cat) continue;
+        if (
+          wantTitle &&
+          !nameMatches(
+            { name: r.title, title: r.title, path: r.path },
+            itemTitle,
+          )
+        )
+          continue;
+        if (!r.path || (await fileStillExists(r.path))) {
+          return { name: r.title || "file", path: r.path || "", via: "size" };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// Post-download safety net: the file was already saved — if an earlier
+// successful record has the same byte size (+ matching title when given)
+// and its file still exists, the new copy is a duplicate.
+export async function findDuplicateByFingerprint(
+  sizeBytes,
+  type,
+  title,
+  excludePath,
+) {
+  const n = Number(sizeBytes);
+  if (!(n > 0)) return null;
+  const cat = mediaCategory(type, "");
+  const want = normName(title);
+  const recs = getDownloadLog().filter(
+    (r) =>
+      r.success &&
+      Number(r.size) === n &&
+      mediaCategory(r.type, r.fileUrl || r.url) === cat,
+  );
+  for (const strict of want ? [true, false] : [false]) {
+    for (const r of recs) {
+      if (excludePath && r.path && r.path === excludePath) continue;
+      if (
+        strict &&
+        !nameMatches({ name: r.title, title: r.title, path: r.path }, title)
+      )
+        continue;
+      if (!r.path || (await fileStillExists(r.path))) return r;
     }
   }
   return null;
