@@ -1096,13 +1096,13 @@ downloadBtn.addEventListener("click", async () => {
       const errMsg = data?.message || "Unknown error occurred.";
       handleScrapeError(data, data?.statusCode);
       if (data?.ytError) {
-        // NewPipe-style detailed error dialog
-        const dbg = Array.isArray(data.ytDebug) && data.ytDebug.length
-          ? "\n\n" + data.ytDebug.join("\n")
-          : "";
+        // NewPipe-style error dialog: clean message only, debug to console
+        if (Array.isArray(data.ytDebug) && data.ytDebug.length) {
+          console.warn("[YouTube] resolver failures:", data.ytDebug);
+        }
         showInfoModal(
           translations[currentLang]["label-error"] || "Error",
-          errMsg + dbg,
+          errMsg,
         );
       }
       if (loaderText)

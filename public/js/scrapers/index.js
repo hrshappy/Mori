@@ -148,6 +148,19 @@ const INNERTUBE_CLIENTS = [
     userAgent:
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
   },
+  {
+    clientName: "ANDROID_VR",
+    clientVersion: "1.65.10",
+    androidSdkVersion: 32,
+    userAgent:
+      "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L) gzip",
+  },
+  {
+    clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+    clientVersion: "2.0",
+    userAgent:
+      "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+  },
 ];
 
 function buildDownloadsFromStreamData(sd) {
@@ -194,50 +207,74 @@ function describePlayability(dd) {
   return { status, reason };
 }
 
-async function youtubeInnerTube(videoId) {
-  const failures = [];
-  for (const client of INNERTUBE_CLIENTS) {
-    try {
-      const res = await scraperFetch(
-        {
-          url: `https://www.youtube.com/youtubei/v1/player?key=${INNERTUBE_KEY}&prettyPrint=false`,
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "User-Agent": client.userAgent,
-            Accept: "application/json",
-          },
-          data: JSON.stringify({
-            context: { client: { ...client, hl: "en", gl: "US" } },
-            videoId,
-          }),
-          rawResponse: true,
+async function innerTubeAttempt(videoId, client, host) {
+  const res = await scraperFetch(
+    {
+      url: `https://${host}/youtubei/v1/player?key=${INNERTUBE_KEY}&prettyPrint=false`,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": client.userAgent,
+        Accept: "application/json",
+      },
+      data: JSON.stringify({
+        context: {
+          client: { ...client, hl: "en", gl: "US" },
+          // NewPipe-style playback hints that relax some checks
+          playbackContext: { contentPlaybackContext: {} },
         },
-        `YouTube InnerTube ${client.clientName}`,
-      );
-      let dd = res?.data ?? res;
-      if (typeof dd === "string") {
-        try {
-          dd = JSON.parse(dd);
-        } catch (_) {
-          continue;
-        }
-      }
-      const status = dd?.playabilityStatus?.status;
-      if (status !== "OK") {
-        const info = describePlayability(dd);
-        if (info) failures.push(`${client.clientName}: ${info.status}${info.reason ? " — " + info.reason : ""}`);
-        continue;
-      }
-      const downloads = buildDownloadsFromStreamData(dd?.streamingData);
-      if (downloads.length) return { downloads, failures };
-      failures.push(`${client.clientName}: OK but no streams`);
-    } catch (e) {
-      failures.push(`${client.clientName}: ${e?.message || "network error"}`);
-      continue;
+        videoId,
+      }),
+      rawResponse: true,
+    },
+    `YouTube InnerTube ${client.clientName}@${host}`,
+  );
+  let dd = res?.data ?? res;
+  if (typeof dd === "string") {
+    try {
+      dd = JSON.parse(dd);
+    } catch (_) {
+      return { ok: false, reason: "bad json" };
     }
   }
-  return { downloads: null, failures };
+  if (dd?.playabilityStatus?.status !== "OK") {
+    return { ok: false, info: describePlayability(dd) };
+  }
+  const downloads = buildDownloadsFromStreamData(dd?.streamingData);
+  return downloads.length
+    ? { ok: true, downloads }
+    : { ok: false, reason: "no streams" };
+}
+
+async function youtubeInnerTube(videoId) {
+  const failures = [];
+  const tryClients = async (clients, host) => {
+    for (const client of clients) {
+      try {
+        const r = await innerTubeAttempt(videoId, client, host);
+        if (r.ok) return { downloads: r.downloads, failures };
+        if (r.info)
+          failures.push(
+            `${client.clientName}: ${r.info.status}${r.info.reason ? " — " + r.info.reason : ""}`,
+          );
+        else failures.push(`${client.clientName}: ${r.reason || "failed"}`);
+      } catch (e) {
+        failures.push(`${client.clientName}: ${e?.message || "network error"}`);
+      }
+    }
+    return null;
+  };
+  // Pass 1: all clients on www.youtube.com
+  let hit = await tryClients(INNERTUBE_CLIENTS, "www.youtube.com");
+  if (hit) return hit;
+  // Pass 2: mobile clients on music.youtube.com (different bot-check bucket)
+  hit = await tryClients(
+    INNERTUBE_CLIENTS.filter((c) =>
+      ["ANDROID", "IOS", "MWEB"].includes(c.clientName),
+    ),
+    "music.youtube.com",
+  );
+  return hit || { downloads: null, failures };
 }
 
 // Turn InnerTube playability failures into a NewPipe-style user message
