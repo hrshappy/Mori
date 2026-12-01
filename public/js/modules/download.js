@@ -18,6 +18,7 @@ import { cancelCurrentDownload } from "../ui/nativeDownload.js";
 import { showConfirm, hideConfirm, showInfoModal } from "./modals.js";
 import { saveToHistory, safeSetHistory } from "./history.js";
 import { extractBatchUrls, analyzeUrlSilent } from "./batchManager.js";
+import { findDownloadedDuplicate } from "./downloadLog.js";
 import {
   setTikTokSource,
   scrapeTikTok,
@@ -189,6 +190,36 @@ downloadBtn.addEventListener("click", async () => {
           const decodedTitle = decodeHtmlEntities(
             data.result?.title || "Media File",
           );
+
+          // Pre-download duplicate detection: drop already-saved formats
+          const dupSrc = data.result?.sourceUrl || bUrl;
+          const origDls = data.result?.downloads || [];
+          const keptDls = [];
+          let dupSkipped = 0;
+          for (const dl of origDls) {
+            const isTrack = /^\d+\.\s+/.test(dl.type || "");
+            const typeHint = isTrack
+              ? /\.(mp4|webm|mov|mkv|m4v)(\?|#|$)/i.test(dl.url || "")
+                ? "VIDEO"
+                : "MP3"
+              : dl.type;
+            const dup = await findDownloadedDuplicate(dupSrc, typeHint);
+            if (dup) dupSkipped++;
+            else keptDls.push(dl);
+          }
+
+          if (origDls.length > 0 && keptDls.length === 0) {
+            // Everything already downloaded — skip entirely
+            if (statusEl) {
+              statusEl.className = "batch-item-status skipped";
+              statusEl.textContent = t("status-duplicate") || "DUPLICATE";
+            }
+            continue;
+          }
+          if (keptDls.length !== origDls.length) {
+            data.result.downloads = keptDls;
+          }
+
           batchResults.push({ url: bUrl, data });
           if (titleEl) {
             titleEl.textContent = decodedTitle;

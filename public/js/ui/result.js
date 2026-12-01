@@ -24,6 +24,7 @@ import { startNativeDownload } from "./nativeDownload.js";
 import { downloadBubble } from "./downloadBubble.js";
 import { escapeHtml } from "../ui.js";
 import { saveToHistory } from "../modules/history.js";
+import { findDownloadedDuplicate } from "../modules/downloadLog.js";
 import { ensurePdfLib } from "../utils/pdfHelper.js";
 
 export function renderMediaSlides(container, items, resultThumbnail) {
@@ -1219,6 +1220,24 @@ export function renderResult(result, originalUrl) {
         const label = dl.quality ? `${cleanType} - ${dl.quality}` : cleanType;
         btn.innerHTML = `<div>${translations[currentLang]["label-download"]} ${index + 1}</div><span>${escapeHtml(label)}</span>`;
       }
+
+      // Parse-time duplicate detection: badge items already downloaded
+      const dupSrcUrl = result.sourceUrl || originalUrl;
+      const dupTypeHint = isTrackItem
+        ? /\.(mp4|webm|mov|mkv|m4v)(\?|#|$)/i.test(dl.url || "")
+          ? "VIDEO"
+          : "MP3"
+        : dl.type;
+      findDownloadedDuplicate(dupSrcUrl, dupTypeHint).then((dup) => {
+        if (!dup || !btn.isConnected) return;
+        btn.classList.add("dl-duplicate");
+        const badge = document.createElement("div");
+        badge.className = "dl-dup-badge";
+        badge.textContent =
+          t("dl-already-downloaded") || "Already downloaded";
+        btn.appendChild(badge);
+        if (dup.name) btn.title = `${btn.title ? btn.title + " — " : ""}${dup.name}`;
+      });
 
       btn.addEventListener("click", async (e) => {
         let itemTitle = result.title;

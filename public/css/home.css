@@ -1160,3 +1160,24 @@ body.mori-has-fullscreen {
 .result-title-row h2 {
   white-space: normal;
 }
+
+/* Duplicate-download badge on parse results */
+.dl-item.dl-duplicate {
+  opacity: 0.75;
+}
+.dl-dup-badge {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  padding: 2px 8px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.dl-item { position: relative; }

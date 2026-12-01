@@ -314,6 +314,8 @@ export default {
   "gallery-rename-suffix": "后缀",
   "gallery-select": "选择",
   "gallery-select-all": "全选",
+  "dl-already-downloaded": "已下载",
+  "status-duplicate": "重复",
   "history-select-all": "全选",
   "history-deselect-all": "取消全选",
   "history-delete-selected": "删除所选",

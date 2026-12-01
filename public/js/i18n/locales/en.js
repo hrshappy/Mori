@@ -314,6 +314,8 @@ export default {
   "gallery-rename-suffix": "Suffix",
   "gallery-select": "Select",
   "gallery-select-all": "Select All",
+  "dl-already-downloaded": "Already downloaded",
+  "status-duplicate": "DUPLICATE",
   "history-select-all": "Select All",
   "history-deselect-all": "Deselect All",
   "history-delete-selected": "Delete Selected",
