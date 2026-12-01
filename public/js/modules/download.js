@@ -194,7 +194,9 @@ downloadBtn.addEventListener("click", async () => {
           // Pre-download duplicate detection: drop already-saved formats.
           // Per-item title is used when available so multi-item pages
           // (slides, playlists, photo sets) never false-positive.
-          const dupSrc = data.result?.sourceUrl || bUrl;
+          // Use the same source identity the downloader will record:
+          // batchDl passes item.url (= bUrl) as sourceUrl.
+          const dupSrc = bUrl;
           const origDls = data.result?.downloads || [];
           // Count items per media category — ambiguous groups without
           // per-item titles can't be verified accurately, so keep them.

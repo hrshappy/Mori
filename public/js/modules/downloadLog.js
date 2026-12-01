@@ -54,9 +54,32 @@ const TRACKING_PARAMS = /^(utm_|fbclid|gclid|igshid|si$|feature$|m$|t$|app$)/i;
 
 export function normalizeSourceUrl(u) {
   try {
-    const url = new URL(String(u || ""));
+    const raw = String(u || "");
+    const url = new URL(raw.startsWith("http") ? raw : "https://" + raw);
+    const host = url.hostname.replace(/^(www|m|music)\./, "");
+
+    // Canonicalize every YouTube URL form to watch?v=ID so the same video
+    // matches regardless of how the link was pasted (youtu.be, shorts,
+    // live, embed, music.youtube.com, extra tracking params).
+    if (host === "youtu.be") {
+      const id = url.pathname.split("/")[1] || "";
+      if (/^[A-Za-z0-9_-]{11}$/.test(id)) return `youtube.com/watch?v=${id}`;
+    }
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      let id = url.searchParams.get("v") || "";
+      if (!id) {
+        const m = url.pathname.match(
+          /^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})/,
+        );
+        if (m) id = m[2];
+      }
+      if (/^[A-Za-z0-9_-]{11}$/.test(id)) return `youtube.com/watch?v=${id}`;
+    }
+
     for (const k of [...url.searchParams.keys()]) {
-      if (TRACKING_PARAMS.test(k)) url.searchParams.delete(k);
+      if (TRACKING_PARAMS.test(k) || k === "list" || k === "index") {
+        url.searchParams.delete(k);
+      }
     }
     url.hash = "";
     return url.toString().replace(/\/$/, "").toLowerCase();
@@ -108,11 +131,16 @@ function nameMatches(candidate, itemTitle) {
 
 async function fileStillExists(path) {
   try {
+    const raw = String(path || "");
+    if (!raw) return false;
+    // content:// URIs can't be stat'ed — assume the file is still there
+    if (raw.startsWith("content://")) return true;
     const FS = window.Capacitor?.Plugins?.Filesystem || Filesystem;
     if (!FS?.stat) return true; // can't verify -> assume exists
-    const clean = String(path || "")
+    let clean = raw
       .replace(/^file:\/\//, "")
       .replace(/^.*\/storage\/emulated\/0\//, "")
+      .replace(/^storage\/emulated\/0\//, "")
       .replace(/^\//, "");
     for (const d of ["EXTERNAL_STORAGE", "EXTERNAL", "DOCUMENTS"]) {
       const hit = await FS.stat({ path: clean, directory: d }).catch(
@@ -120,7 +148,13 @@ async function fileStillExists(path) {
       );
       if (hit) return true;
     }
-    return false;
+    // Last resort: bare path / absolute path stat
+    const hit2 = await FS.stat({ path: clean }).catch(() => null);
+    if (hit2) return true;
+    const hit3 = await FS.stat({
+      path: "/storage/emulated/0/" + clean,
+    }).catch(() => null);
+    return !!hit3;
   } catch (_) {
     return true;
   }
