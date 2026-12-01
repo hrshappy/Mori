@@ -417,6 +417,7 @@ export async function startNativeDownload(
 
     if (Filesystem) {
       // Content-level duplicate check: same source media already saved
+      const isBatchDl = !!window._moriBatchDownloading;
       if (!window._moriPlaylistDownloading) {
         const dup = await findDownloadedDuplicate(
           sourceUrl || url,
@@ -424,6 +425,26 @@ export async function startNativeDownload(
           title,
           url,
         );
+        if (dup && isBatchDl) {
+          // Batch mode: skip silently — no dialog blocking the queue
+          recordDownloadAttempt({
+            title: effectiveTitle || title,
+            url,
+            fileUrl: url,
+            type,
+            sourceUrl,
+            success: true,
+            skipped: true,
+            skipReason: "duplicate",
+            path: dup.path || "",
+          });
+          return {
+            success: true,
+            skipped: true,
+            duplicate: true,
+            path: dup.path,
+          };
+        }
         if (dup) {
           const skipIt = await new Promise((resolve) => {
             const done = (v) => {
@@ -471,9 +492,10 @@ export async function startNativeDownload(
         });
       }
 
-      const onConflict = window._moriPlaylistDownloading
-        ? null
-        : (dupName) =>
+      const onConflict =
+        window._moriPlaylistDownloading || window._moriBatchDownloading
+          ? null
+          : (dupName) =>
             new Promise((resolve) => {
               const done = (v) => {
                 const co = document.getElementById("confirmOverlay");

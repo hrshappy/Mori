@@ -10,6 +10,8 @@ export default {
   "batch-complete-toast": "Batch download complete!",
   "batch-download-all": "Download All",
   "batch-parse-auto": "Auto",
+  "batch-parse-server1": "Server 1",
+  "batch-parse-server2": "Server 2",
   "batch-parse-dy-wm": "Douyin · With Watermark",
   "batch-parse-dy-default": "Douyin · Default",
   "batch-modal-title": "Batch Download Queue",

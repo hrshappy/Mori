@@ -10,6 +10,8 @@ export default {
   "batch-complete-toast": "批量下载完成！",
   "batch-download-all": "下载全部",
   "batch-parse-auto": "自动",
+  "batch-parse-server1": "服务器 1",
+  "batch-parse-server2": "服务器 2",
   "batch-parse-dy-wm": "抖音 · 带水印",
   "batch-parse-dy-default": "抖音 · 默认",
   "batch-modal-title": "批量下载队列",

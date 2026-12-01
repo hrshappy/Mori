@@ -1184,14 +1184,17 @@ body.mori-has-fullscreen {
 
 /* Batch parse-method selector */
 .batch-parse-select {
-  width: 100%;
-  margin-top: 8px;
-  padding: 10px 12px;
+  display: inline-block;
+  width: auto;
+  min-width: 150px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
   border-radius: var(--radius-m, 10px);
   border: 1.5px solid var(--border, #333);
   background: var(--surface, #1a1a1a);
   color: var(--text-main, #eee);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-family: inherit;
   outline: none;
 }

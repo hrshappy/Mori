@@ -133,7 +133,12 @@ downloadBtn.addEventListener("click", async () => {
 
     if (!(await enforceNetworkGuards())) return;
 
-    const preferServer = localStorage.getItem("mori_prefer_server") || "auto";
+    const batchMode =
+      localStorage.getItem("mori_batch_parse_mode") || "auto";
+    const preferServer =
+      batchMode === "server1" || batchMode === "server2"
+        ? batchMode
+        : localStorage.getItem("mori_prefer_server") || "auto";
 
     if (batchModalOverlay && batchProgressList) {
       batchProgressList.innerHTML = "";
@@ -671,6 +676,8 @@ downloadBtn.addEventListener("click", async () => {
           }
 
           // Concurrent pool — run N downloads at a time
+          window._moriBatchDownloading = true;
+          try {
           for (let i = 0; i < batchResults.length; i += concurrentLimit) {
             if (batchDownloadCancelled) {
               // Mark all remaining as cancelled
@@ -693,6 +700,9 @@ downloadBtn.addEventListener("click", async () => {
                 return downloadBatchItem(item, idx);
               }),
             );
+          }
+          } finally {
+            window._moriBatchDownloading = false;
           }
 
           if (cancelDlBtn && cancelDlBtn.parentNode) cancelDlBtn.remove();
