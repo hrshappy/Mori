@@ -674,3 +674,15 @@
 .dl-log-item.skip .dl-log-icon {
   color: #f59e0b;
 }
+
+.dl-log-count-badge {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--text-muted, #888);
+  background: rgba(128, 128, 128, 0.15);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-left: 6px;
+  vertical-align: middle;
+}

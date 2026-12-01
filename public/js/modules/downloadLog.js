@@ -372,36 +372,57 @@ export function renderDownloadLog() {
   }
   section.classList.remove("hidden");
 
-  const skipReasonLabel = (r) => {
-    const key = `dl-skip-${r.skipReason || "skipped"}`;
-    return t(key) || t("dl-status-skipped") || "Skipped";
-  };
-  const statusChip = (r) => {
-    if (r.skipped)
-      return `<span class="dl-log-status skip">${escapeHtml(skipReasonLabel(r))}</span>`;
-    return r.success
-      ? `<span class="dl-log-status ok">${escapeHtml(t("dl-status-success") || "Success")}</span>`
-      : `<span class="dl-log-status fail">${escapeHtml(t("dl-status-failed") || "Failed")}</span>`;
-  };
+  // Group records by source page + title so MP4+MP3 pairs, retries and
+  // repeated attempts of the same item collapse into a single row.
+  const groups = new Map();
+  for (const r of log.slice(0, 60)) {
+    const key =
+      normalizeSourceUrl(r.sourceUrl || r.url) +
+      "|" +
+      String(r.title || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
 
-  const itemsHtml = log
+  const itemsHtml = [...groups.values()]
     .slice(0, 30)
-    .map((r) => {
-      const ok = r.success && !r.skipped;
-      const icon = r.skipped
+    .map((recs) => {
+      const r = recs[0]; // newest first
+      const hasFail = recs.some((x) => !x.success && !x.skipped);
+      const allSkip = recs.every((x) => x.skipped);
+      const ok = !hasFail && !allSkip;
+      const cls = allSkip ? "skip" : hasFail ? "fail" : "ok";
+      const icon = allSkip
         ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16.59 7.58L10 14.17l-3.59-3.58L5 12l5 5 8-8zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>'
         : ok
           ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
           : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
-      const cls = r.skipped ? "skip" : ok ? "ok" : "fail";
+      const chip = allSkip
+        ? `<span class="dl-log-status skip">${escapeHtml(t("dl-status-skipped") || "Skipped")}</span>`
+        : hasFail
+          ? `<span class="dl-log-status fail">${escapeHtml(t("dl-status-failed") || "Failed")}</span>`
+          : `<span class="dl-log-status ok">${escapeHtml(t("dl-status-success") || "Success")}</span>`;
+      const countBadge =
+        recs.length > 1
+          ? ` <span class="dl-log-count-badge">×${recs.length}</span>`
+          : "";
+      const errText = hasFail
+        ? recs.find((x) => !x.success && !x.skipped)?.error
+        : "";
+      const retryRec = hasFail
+        ? recs.find((x) => !x.success && !x.skipped)
+        : null;
       return `
       <div class="dl-log-item ${cls}" data-id="${escapeHtml(r.id)}">
         <span class="dl-log-icon">${icon}</span>
         <div class="dl-log-info">
-          <div class="dl-log-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-          <div class="dl-log-meta">${statusChip(r)} · ${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${r.error ? ` · <span class="dl-log-err">${escapeHtml(r.error)}</span>` : ""}</div>
+          <div class="dl-log-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}${countBadge}</div>
+          <div class="dl-log-meta">${chip} · ${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${errText ? ` · <span class="dl-log-err">${escapeHtml(errText)}</span>` : ""}</div>
         </div>
-        ${ok || r.skipped ? "" : `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(r.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>`}
+        ${retryRec ? `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(retryRec.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>` : ""}
       </div>`;
     })
     .join("");
