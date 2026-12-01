@@ -2160,6 +2160,8 @@ function renderAudioInViewer(body, item, mediaUrl) {
 
 function openGalleryViewer(item) {
   pauseAllMedia(document);
+  const navItems = filteredItems();
+  const navIndex = navItems.findIndex((i) => i.path === item.path);
   const overlay = document.createElement("div");
   overlay.className = "gallery-viewer";
 
@@ -2174,6 +2176,13 @@ function openGalleryViewer(item) {
       <p>${esc(item.path)}</p>
     </div>
     <div class="gallery-viewer-actions">
+      ${navItems.length > 1 ? `
+      <button class="gallery-viewer-nav-btn" data-nav="-1" type="button" aria-label="Previous" title="Previous">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      </button>
+      <button class="gallery-viewer-nav-btn" data-nav="1" type="button" aria-label="Next" title="Next">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+      </button>` : ""}
       <button class="gallery-viewer-ren-btn" type="button" aria-label="${t("aria-rename-title") || "Rename"}" title="${t("aria-rename-title") || "Rename"}">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
           <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
@@ -2272,12 +2281,47 @@ function openGalleryViewer(item) {
 
   overlay._close = close;
   header.querySelector(".gallery-viewer-back").addEventListener("click", close);
+
+  const navigate = (dir) => {
+    const nextIndex = navIndex + dir;
+    if (nextIndex < 0 || nextIndex >= navItems.length) return;
+    const nextItem = navItems[nextIndex];
+    if (!nextItem || nextItem.path === item.path) return;
+    close();
+    openGalleryViewer(nextItem);
+  };
+  overlay.querySelectorAll(".gallery-viewer-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigate(parseInt(btn.getAttribute("data-nav"), 10));
+    });
+  });
+
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) close();
   });
   const onKey = (e) => {
     if (e.key === "Escape") close();
+    else if (e.key === "ArrowLeft") navigate(-1);
+    else if (e.key === "ArrowRight") navigate(1);
   };
+  let touchStartX = 0;
+  body.addEventListener(
+    "touchstart",
+    (e) => {
+      touchStartX = e.changedTouches[0].clientX;
+    },
+    { passive: true },
+  );
+  body.addEventListener(
+    "touchend",
+    (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(dx) > 60) navigate(dx < 0 ? 1 : -1);
+    },
+    { passive: true },
+  );
+
   document.addEventListener("keydown", onKey);
   overlay._onKeyRemove = () => document.removeEventListener("keydown", onKey);
   const origRemove = overlay.remove.bind(overlay);

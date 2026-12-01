@@ -115,80 +115,97 @@ async function cobaltYouTube(ytUrl, mode) {
 // InnerTube resolver (NewPipe-style): talks to YouTube's own player API
 // with an Android client context — no third-party service needed.
 const INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-const INNERTUBE_UA =
-  "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
+const INNERTUBE_CLIENTS = [
+  {
+    clientName: "ANDROID",
+    clientVersion: "20.10.38",
+    androidSdkVersion: 30,
+    userAgent:
+      "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
+  },
+  {
+    clientName: "IOS",
+    clientVersion: "20.10.4",
+    deviceModel: "iPhone16,2",
+    userAgent:
+      "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+  },
+  {
+    clientName: "TVHTML5",
+    clientVersion: "7.20241201",
+    userAgent:
+      "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+  },
+];
+
+function buildDownloadsFromStreamData(sd) {
+  const downloads = [];
+  // Progressive formats (audio+video muxed) — directly playable
+  for (const f of sd.formats || []) {
+    if (!f.url) continue;
+    const h = f.height || 0;
+    downloads.push({
+      type: h ? `MP4 ${h}p` : "MP4",
+      url: f.url,
+    });
+  }
+  // Best audio-only adaptive format (m4a) labelled MP3
+  const audioF = (sd.adaptiveFormats || [])
+    .filter((f) => f.url && String(f.mimeType || "").startsWith("audio/"))
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+  if (audioF) downloads.push({ type: "MP3", url: audioF.url });
+  // Best HD video-only adaptive (no audio track) as an extra option
+  const vidF = (sd.adaptiveFormats || [])
+    .filter(
+      (f) =>
+        f.url &&
+        String(f.mimeType || "").startsWith("video/") &&
+        (f.height || 0) >= 720,
+    )
+    .sort((a, b) => (b.height || 0) - (a.height || 0))[0];
+  if (vidF && downloads.length && !downloads.some((d) => d.url === vidF.url)) {
+    downloads.push({ type: `MP4 ${vidF.height}p (no audio)`, url: vidF.url });
+  }
+  return downloads;
+}
 
 async function youtubeInnerTube(videoId) {
-  try {
-    const res = await scraperFetch(
-      {
-        url: `https://www.youtube.com/youtubei/v1/player?key=${INNERTUBE_KEY}&prettyPrint=false`,
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": INNERTUBE_UA,
-          Accept: "application/json",
-        },
-        data: JSON.stringify({
-          context: {
-            client: {
-              clientName: "ANDROID",
-              clientVersion: "20.10.38",
-              androidSdkVersion: 30,
-              userAgent: INNERTUBE_UA,
-              hl: "en",
-              gl: "US",
-            },
+  for (const client of INNERTUBE_CLIENTS) {
+    try {
+      const res = await scraperFetch(
+        {
+          url: `https://www.youtube.com/youtubei/v1/player?key=${INNERTUBE_KEY}&prettyPrint=false`,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": client.userAgent,
+            Accept: "application/json",
           },
-          videoId,
-        }),
-        rawResponse: true,
-      },
-      "YouTube InnerTube",
-    );
-    let dd = res?.data ?? res;
-    if (typeof dd === "string") {
-      try {
-        dd = JSON.parse(dd);
-      } catch (_) {
-        return null;
+          data: JSON.stringify({
+            context: { client: { ...client, hl: "en", gl: "US" } },
+            videoId,
+          }),
+          rawResponse: true,
+        },
+        `YouTube InnerTube ${client.clientName}`,
+      );
+      let dd = res?.data ?? res;
+      if (typeof dd === "string") {
+        try {
+          dd = JSON.parse(dd);
+        } catch (_) {
+          continue;
+        }
       }
+      const status = dd?.playabilityStatus?.status;
+      if (status !== "OK") continue;
+      const downloads = buildDownloadsFromStreamData(dd?.streamingData);
+      if (downloads.length) return downloads;
+    } catch (_) {
+      continue;
     }
-    if (dd?.playabilityStatus?.status !== "OK") return null;
-    const sd = dd?.streamingData;
-    if (!sd) return null;
-
-    const downloads = [];
-    // Progressive formats (audio+video muxed) — directly playable
-    for (const f of sd.formats || []) {
-      if (!f.url) continue;
-      const h = f.height || 0;
-      downloads.push({
-        type: h ? `MP4 ${h}p` : "MP4",
-        url: f.url,
-      });
-    }
-    // Best audio-only adaptive format (m4a) labelled MP3
-    const audioF = (sd.adaptiveFormats || [])
-      .filter((f) => f.url && String(f.mimeType || "").startsWith("audio/"))
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-    if (audioF) downloads.push({ type: "MP3", url: audioF.url });
-    // Best HD video-only adaptive (no audio track) as an extra option
-    const vidF = (sd.adaptiveFormats || [])
-      .filter(
-        (f) =>
-          f.url &&
-          String(f.mimeType || "").startsWith("video/") &&
-          (f.height || 0) >= 720,
-      )
-      .sort((a, b) => (b.height || 0) - (a.height || 0))[0];
-    if (vidF && downloads.length && !downloads.some((d) => d.url === vidF.url)) {
-      downloads.push({ type: `MP4 ${vidF.height}p (no audio)`, url: vidF.url });
-    }
-    return downloads.length ? downloads : null;
-  } catch (_) {
-    return null;
   }
+  return null;
 }
 
 export async function scrapeYouTube(...args) {

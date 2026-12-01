@@ -778,6 +778,28 @@
   letter-spacing: normal;
 }
 
+.gallery-viewer-nav-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-main);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transition);
+}
+
+.gallery-viewer-nav-btn:hover {
+  color: var(--primary);
+  background: rgba(var(--primary-rgb), 0.12);
+}
+
+.gallery-viewer-nav-btn:active {
+  transform: scale(0.92);
+}
+
 .gallery-viewer-del-btn {
   background: transparent;
   border: none;
