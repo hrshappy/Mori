@@ -1,6 +1,7 @@
 import {
   scrapeRedNote,
   scrapeDouyin,
+  douyinWatermarkMedia,
   scrapeBilibili,
   scrapeThreads,
   scrapeTikTok,
@@ -195,7 +196,14 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      data = await scrapeDouyin(url);
+      // Batch mode: prefer the watermark-preserving resolver first
+      const wm = await douyinWatermarkMedia(url).catch(() => null);
+      data = wm
+        ? { status: true, result: { ...wm, sourceUrl: url } }
+        : await scrapeDouyin(url);
+      if ((!data || !data.status) && wm) {
+        data = await scrapeDouyin(url);
+      }
     } else if (
       url.includes("bilibili.com") ||
       url.includes("b23.tv") ||

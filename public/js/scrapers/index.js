@@ -402,6 +402,135 @@ export async function scrapeBilibili(...args) { return (await loadCoreScrapers()
 export async function scrapePixiv(...args) { return (await loadCoreScrapers()).scrapePixiv(...args); }
 export async function scrapeRedNote(...args) { return (await loadCoreScrapers()).scrapeRedNote(...args); }
 
+// Douyin watermark-preserving resolver: tries iesdouyin iteminfo API,
+// then the share-page HTML for playwm/play_addr URLs (watermarked variants).
+async function douyinWatermarkMedia(pageUrl) {
+  try {
+    const idMatch = String(pageUrl).match(/(\d{15,22})/);
+    if (!idMatch) return null;
+    const id = idMatch[1];
+    const headers = {
+      "User-Agent":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1",
+      Referer: "https://www.douyin.com/",
+      Accept: "application/json, text/plain, */*",
+    }
+    const dlHeaders = { Referer: "https://www.douyin.com/" };
+    const fix = (u) =>
+      String(u || "")
+        .replace(/^\/\//, "https://")
+        .replace(/\\\//g, "/")
+        .replace(/&amp;/g, "&");
+    const unesc = (s) =>
+      String(s || "")
+        .replace(/\\\//g, "/")
+        .replace(/\\u002F/gi, "/")
+        .replace(/&amp;/g, "&");
+
+    let title = "";
+    let cover = "";
+    const downloads = [];
+
+    // 1. iesdouyin iteminfo API
+    try {
+      const res = await scraperFetch(
+        {
+          url: `https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=${id}`,
+          headers,
+          rawResponse: true,
+        },
+        "Douyin WM API",
+      );
+      const dd =
+        typeof res?.data === "string"
+          ? JSON.parse(res.data)
+          : (res?.data ?? res);
+      const aw = dd?.item_list?.[0];
+      if (aw) {
+        title = aw.desc || "";
+        cover = fix(
+          aw.video?.cover?.url_list?.[0] ||
+            aw.video?.origin_cover?.url_list?.[0] ||
+            "",
+        );
+        const v = aw.video || {};
+        const wmUrl = fix(
+          (v.playwm?.url_list || v.play_addr?.url_list || [])[0] || "",
+        );
+        const cleanUrl = fix((v.download_addr?.url_list || [])[0] || "");
+        if (wmUrl) {
+          downloads.push({
+            type: "MP4 (watermark)",
+            url: wmUrl,
+            headers: dlHeaders,
+          });
+        }
+        if (cleanUrl && cleanUrl !== wmUrl) {
+          downloads.push({
+            type: "MP4",
+            url: cleanUrl,
+            headers: dlHeaders,
+          });
+        }
+      }
+    } catch (_) {}
+
+    // 2. Share page HTML fallback — look for playwm/play_addr url_list
+    if (!downloads.length) {
+      try {
+        const page = await scraperFetch(
+          {
+            url: `https://www.iesdouyin.com/share/video/${id}/`,
+            headers: { ...headers, Accept: "text/html" },
+            rawResponse: true,
+          },
+          "Douyin WM page",
+        );
+        const html = typeof page?.data === "string" ? page.data : "";
+        const grab = (key) => {
+          const re = new RegExp(
+            `"${key}"[\\s\\S]{0,600}?"url_list"\\s*:\\s*\\[\\s*"([^"]+)"`,
+          );
+          const m = html.match(re);
+          return m ? unesc(m[1]) : "";
+        };
+        const wmUrl = grab("playwm") || grab("play_addr");
+        const cleanUrl = grab("download_addr");
+        if (wmUrl) {
+          downloads.push({
+            type: "MP4 (watermark)",
+            url: wmUrl,
+            headers: dlHeaders,
+          });
+        }
+        if (cleanUrl && cleanUrl !== wmUrl) {
+          downloads.push({
+            type: "MP4",
+            url: cleanUrl,
+            headers: dlHeaders,
+          });
+        }
+        if (!title) {
+          title =
+            html.match(/<title>([^<]+)<\/title>/)?.[1]?.trim() || "";
+        }
+      } catch (_) {}
+    }
+
+    if (!downloads.length) return null;
+    return {
+      title: title || "Douyin Video",
+      thumbnail:
+        cover || `https://www.douyin.com/aweme/v1/play/?video_id=${id}`,
+      downloads,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+export { douyinWatermarkMedia };
+
 export async function scrapeDouyin(url, ...rest) {
   const originalUrl = url;
   let targetUrl = url;
@@ -446,6 +575,17 @@ export async function scrapeDouyin(url, ...rest) {
   } catch (err) {
     await new Promise((r) => setTimeout(r, 400));
     res = await c.scrapeDouyin(targetUrl, ...rest);
+  }
+
+  // Watermark-preserving fallback when the main scraper fails
+  if (!res || !res.status) {
+    const wm = await douyinWatermarkMedia(targetUrl || originalUrl);
+    if (wm) {
+      res = {
+        status: true,
+        result: { ...wm, sourceUrl: originalUrl },
+      };
+    }
   }
 
   if (res) {
