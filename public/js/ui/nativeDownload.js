@@ -468,8 +468,9 @@ export async function startNativeDownload(
           title,
           url,
         );
-        if (dup && isBatchDl) {
-          // Batch mode: skip silently — no dialog blocking the queue
+        if (dup) {
+          // Content duplicate confirmed — auto-skip in every mode.
+          // The existing file is kept; the new copy is never created.
           recordDownloadAttempt({
             title: effectiveTitle || title,
             url,
@@ -481,48 +482,18 @@ export async function startNativeDownload(
             skipReason: "duplicate",
             path: dup.path || "",
           });
+          if (!window._moriBatchDownloading && !window._moriPlaylistDownloading) {
+            showToast(
+              t("dl-dup-skipped", { name: dup.name || "file" }) ||
+                `Already downloaded — skipped (${dup.name || "file"})`,
+            );
+          }
           return {
             success: true,
             skipped: true,
             duplicate: true,
             path: dup.path,
           };
-        }
-        if (dup) {
-          const skipIt = await new Promise((resolve) => {
-            const done = (v) => {
-              const co = document.getElementById("confirmOverlay");
-              if (co) co._onDismissOutside = null;
-              resolve(v);
-            };
-            const co = document.getElementById("confirmOverlay");
-            if (co) co._onDismissOutside = () => done(false);
-            showConfirm(
-              t("dl-already-downloaded") || "Already Downloaded",
-              t("dl-dup-msg", { name: dup.name }) ||
-                `"${dup.name}" was already downloaded. Skip?`,
-              () => done(true),
-              () => done(false),
-            );
-            const okB = document.getElementById("okConfirmBtn");
-            const cB = document.getElementById("cancelConfirmBtn");
-            if (okB) okB.textContent = t("dl-skip") || "SKIP";
-            if (cB) cB.textContent = t("dl-download-again") || "DOWNLOAD AGAIN";
-          });
-          if (skipIt) {
-            recordDownloadAttempt({
-              title: effectiveTitle || title,
-              url,
-              fileUrl: url,
-              type,
-              sourceUrl,
-              success: true,
-              skipped: true,
-              skipReason: "duplicate",
-              path: dup.path || "",
-            });
-            return { success: true, skipped: true, duplicate: true, path: dup.path };
-          }
         }
       }
       for (const dir of directoriesToTry) {
