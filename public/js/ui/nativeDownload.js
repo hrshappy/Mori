@@ -24,6 +24,7 @@ import {
   findDownloadedDuplicate,
   findDuplicateByFingerprint,
   getStoredFileSize,
+  invalidateMediaIndex,
 } from "../modules/downloadLog.js";
 import { showConfirm } from "../modules/modals.js";
 import { downloadBubble } from "./downloadBubble.js";
@@ -736,6 +737,7 @@ export async function startNativeDownload(
         );
         if (fpDup) {
           await deleteStoredFile(fpPath);
+          invalidateMediaIndex();
           recordDownloadAttempt({
             title: effectiveTitle || title,
             url,
@@ -802,6 +804,7 @@ export async function startNativeDownload(
       path: postRes?.path || savedFile?.uri || "",
       size: await getStoredFileSize(postRes?.path || savedFile?.uri || ""),
     });
+    invalidateMediaIndex();
     return postRes;
   } catch (err) {
     console.error("Download failed", err);

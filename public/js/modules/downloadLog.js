@@ -204,6 +204,74 @@ async function fetchContentLength(url) {
   }
 }
 
+// ---------- Whole-device media index ----------
+// Scans the user-visible media folders once and caches {name,size,path}
+// so duplicate checks can compare against EVERY file on the phone,
+// not just files Mori itself downloaded.
+const MEDIA_EXT_RE =
+  /\.(mp4|m4v|mkv|webm|mov|avi|mpg|mpeg|3gp|ts|mp3|m4a|aac|wav|flac|ogg|opus|wma|jpg|jpeg|png|webp|gif|bmp|heic|heif|avif|pdf)$/i;
+const SCAN_ROOTS = [
+  "Download",
+  "Download/Mori",
+  "Pictures",
+  "DCIM",
+  "Movies",
+  "Music",
+  "Documents",
+];
+const INDEX_TTL_MS = 5 * 60 * 1000;
+const INDEX_MAX_FILES = 4000;
+const INDEX_MAX_DEPTH = 3;
+
+let _mediaIndex = null;
+let _mediaIndexTs = 0;
+
+async function walkDir(FS, dirPath, depth, out) {
+  if (depth > INDEX_MAX_DEPTH || out.length >= INDEX_MAX_FILES) return;
+  const listing = await FS.readdir({
+    path: dirPath,
+    directory: "EXTERNAL_STORAGE",
+  }).catch(() => null);
+  if (!listing?.files) return;
+  for (const f of listing.files) {
+    if (out.length >= INDEX_MAX_FILES) return;
+    const child = dirPath ? `${dirPath}/${f.name}` : f.name;
+    if (f.type === "directory") {
+      await walkDir(FS, child, depth + 1, out);
+    } else if (MEDIA_EXT_RE.test(f.name)) {
+      let size = 0;
+      const st = await FS.stat({
+        path: child,
+        directory: "EXTERNAL_STORAGE",
+      }).catch(() => null);
+      size = Number(st?.size) || 0;
+      out.push({ name: f.name, path: child, size });
+    }
+  }
+}
+
+export async function getLocalMediaIndex(force = false) {
+  if (_mediaIndex && !force && Date.now() - _mediaIndexTs < INDEX_TTL_MS) {
+    return _mediaIndex;
+  }
+  const FS = window.Capacitor?.Plugins?.Filesystem || Filesystem;
+  const out = [];
+  if (FS?.readdir) {
+    for (const root of SCAN_ROOTS) {
+      await walkDir(FS, root, 0, out);
+      if (out.length >= INDEX_MAX_FILES) break;
+    }
+  }
+  _mediaIndex = out;
+  _mediaIndexTs = Date.now();
+  return out;
+}
+
+// Invalidate after our own downloads/deletes so the index stays fresh.
+export function invalidateMediaIndex() {
+  _mediaIndexTs = 0;
+}
+
 // Returns { name, path } of an already-downloaded copy, or null.
 // itemTitle (optional) makes matching per-item accurate: the stored file's
 // name/title must match, so multi-item pages don't produce false positives.
@@ -279,6 +347,27 @@ export async function findDownloadedDuplicate(sourceUrl, type, itemTitle, urlHin
       }
     }
   }
+
+  // Whole-device pass: compare the item title against EVERY media file
+  // on the phone (Download, DCIM, Pictures, Movies...). Catches files
+  // that were never recorded in Mori's log/history at all.
+  if (wantTitle && wantTitle.replace(/[^a-z0-9\u4e00-\u9fff]/g, "").length >= 4) {
+    try {
+      const idx = await getLocalMediaIndex();
+      for (const f of idx) {
+        const fn = normName(f.name);
+        if (
+          fn &&
+          fn.length >= 4 &&
+          (fn === wantTitle ||
+            fn.endsWith(wantTitle) ||
+            wantTitle.endsWith(fn))
+        ) {
+          return { name: f.name, path: f.path, via: "device" };
+        }
+      }
+    } catch (_) {}
+  }
   return null;
 }
 
@@ -312,6 +401,29 @@ export async function findDuplicateByFingerprint(
       if (!r.path || (await fileStillExists(r.path))) return r;
     }
   }
+
+  // Whole-device pass: identical byte size anywhere on the phone is a
+  // near-certain duplicate (exact-size collisions across different media
+  // are extremely rare). Title match preferred, size+category accepted.
+  try {
+    const idx = await getLocalMediaIndex();
+    for (const strict of want ? [true, false] : [false]) {
+      for (const f of idx) {
+        if (!(f.size > 0) || f.size !== n) continue;
+        if (mediaCategory("", f.name) !== cat) continue;
+        if (excludePath && f.path === excludePath) continue;
+        if (strict) {
+          const fn = normName(f.name);
+          const wt = normName(title);
+          if (
+            !(fn && wt && (fn === wt || fn.endsWith(wt) || wt.endsWith(fn)))
+          )
+            continue;
+        }
+        return { name: f.name, title: f.name, path: f.path, via: "device" };
+      }
+    }
+  } catch (_) {}
   return null;
 }
 
