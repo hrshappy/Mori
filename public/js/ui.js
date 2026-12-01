@@ -3,6 +3,11 @@ import { truncate, triggerHaptic, Filesystem } from "./utils/index.js";
 import { t } from "./i18n/index.js";
 import { showConfirm } from "./modules/modals.js";
 import {
+  getDownloadLog,
+  retryDownloadRecord,
+  normalizeSourceUrl,
+} from "./modules/downloadLog.js";
+import {
   currentLang,
   isEditingHistory,
   setIsEditingHistory,
@@ -34,6 +39,36 @@ export function setUIState(state) {
 
 let historyObserver = null;
 const BATCH_SIZE = 25;
+
+// Download-log status lookup for history cards (merged display)
+let logBySrc = new Map();
+let logByTitle = new Map();
+
+function normLogTitle(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function rebuildLogIndex() {
+  logBySrc = new Map();
+  logByTitle = new Map();
+  for (const r of getDownloadLog()) {
+    const src = r.sourceUrl ? normalizeSourceUrl(r.sourceUrl) : "";
+    if (src && !logBySrc.has(src)) logBySrc.set(src, r);
+    const tk = normLogTitle(r.title);
+    if (tk && !logByTitle.has(tk)) logByTitle.set(tk, r);
+  }
+}
+
+function logRecordForHistoryItem(item) {
+  const src = normalizeSourceUrl(item?.sourceUrl || item?.url || "");
+  if (src && logBySrc.has(src)) return logBySrc.get(src);
+  const tk = normLogTitle(item?.title);
+  if (tk && logByTitle.has(tk)) return logByTitle.get(tk);
+  return null;
+}
 
 // History multi-select state (edit mode)
 const historySelected = new Set();
@@ -213,7 +248,17 @@ function createHistoryCard(
                   </button>`
             }
         </div>
-        <p>${new Date(item.timestamp).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</p>
+        <p>${new Date(item.timestamp).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}${(() => {
+          const rec = logRecordForHistoryItem(item);
+          if (!rec) return "";
+          const cls = rec.skipped ? "skip" : rec.success ? "ok" : "fail";
+          const label = rec.skipped
+            ? t("dl-status-skipped") || "Skipped"
+            : rec.success
+              ? t("dl-status-success") || "Success"
+              : t("dl-status-failed") || "Failed";
+          return ` <span class="hist-dl-status ${cls}">${escapeHtml(label)}</span>`;
+        })()}</p>
     </div>
     ${
       isEditingHistory
@@ -290,6 +335,14 @@ function createHistoryCard(
               window.dispatchEvent(
                 new CustomEvent("mori_history_updated"),
               );
+              // Auto-refresh so status badge/title stay in sync
+              rebuildLogIndex();
+              if (lastHistoryCbs) {
+                renderHistory(
+                  lastHistoryCbs.onItemClick,
+                  lastHistoryCbs.onDeleteClick,
+                );
+              }
             }
           } catch (_) {}
         }
@@ -429,6 +482,7 @@ export function renderHistory(onItemClick, onDeleteClick) {
     return 0;
   });
   lastRenderedHistory = history;
+  rebuildLogIndex();
   if (!isEditingHistory) historySelected.clear();
 
   const historyPage = document.getElementById("historyPage");

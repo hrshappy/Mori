@@ -359,10 +359,52 @@ export async function retryAllFailed() {
   return { done };
 }
 
+// True if a log record corresponds to an existing history item — those are
+// already surfaced as status badges on history cards, so the standalone
+// log list only keeps orphans (mostly failures with no history entry).
+function logRecordInHistory(r, histSrcs, histTitles) {
+  const src = r.sourceUrl ? normalizeSourceUrl(r.sourceUrl) : "";
+  if (src && histSrcs.has(src)) return true;
+  const tk = String(r.title || "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  return !!(tk && histTitles.has(tk));
+}
+
+function historyIndexSets() {
+  const srcs = new Set();
+  const titles = new Set();
+  try {
+    const hist = JSON.parse(localStorage.getItem("mori_history") || "[]");
+    const addTitle = (s) => {
+      const tk = String(s || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+      if (tk) titles.add(tk);
+    };
+    for (const h of hist) {
+      for (const u of [h.url, h.sourceUrl, h.pageUrl, h.link]) {
+        if (u) {
+          const n = normalizeSourceUrl(u);
+          if (n) srcs.add(n);
+        }
+      }
+      addTitle(h.title);
+      for (const f of h.localFiles || []) addTitle(f.title || f.name);
+    }
+  } catch (_) {}
+  return { srcs, titles };
+}
+
 export function renderDownloadLog() {
   const section = document.getElementById("downloadLogSection");
   if (!section) return;
-  const log = getDownloadLog();
+  const { srcs: histSrcs, titles: histTitles } = historyIndexSets();
+  const log = getDownloadLog().filter(
+    (r) => !logRecordInHistory(r, histSrcs, histTitles),
+  );
   const failedCount = log.filter((r) => !r.success).length;
 
   if (!log.length) {
