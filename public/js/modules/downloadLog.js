@@ -67,10 +67,41 @@ export function normalizeSourceUrl(u) {
   }
 }
 
-function mediaCategory(typeStr) {
-  return /mp3|audio|m4a|wav|flac|aac|opus|128k|48k/i.test(String(typeStr || ""))
-    ? "audio"
-    : "video";
+function mediaCategory(typeStr, urlStr) {
+  const s = `${typeStr || ""} ${urlStr || ""}`;
+  if (/mp3|audio|m4a|wav|flac|aac|opus|weba|128k|48k/i.test(s)) return "audio";
+  if (/pdf/i.test(s)) return "doc";
+  if (/jpe?g|png|webp|gif|bmp|avif|image|photo/i.test(s)) return "image";
+  if (/docx?|txt|slides?|excel|xlsx?/i.test(s)) return "doc";
+  return "video";
+}
+
+function normName(s) {
+  return String(s || "")
+    .replace(/\.[a-z0-9]{2,5}$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "")
+    .trim();
+}
+
+function baseName(p) {
+  return String(p || "").split(/[\\/]/).pop() || "";
+}
+
+// Does a stored record refer to the same item title?
+function nameMatches(candidate, itemTitle) {
+  const want = normName(itemTitle);
+  if (!want) return false;
+  const names = [
+    candidate.name,
+    candidate.title,
+    baseName(candidate.path),
+    baseName(candidate.uri),
+  ];
+  return names.some((n) => {
+    const got = normName(n);
+    return got && (got === want || got.endsWith(want) || want.endsWith(got));
+  });
 }
 
 async function fileStillExists(path) {
@@ -94,17 +125,20 @@ async function fileStillExists(path) {
 }
 
 // Returns { name, path } of an already-downloaded copy, or null.
-export async function findDownloadedDuplicate(sourceUrl, type) {
+// itemTitle (optional) makes matching per-item accurate: the stored file's
+// name/title must match, so multi-item pages don't produce false positives.
+export async function findDownloadedDuplicate(sourceUrl, type, itemTitle, urlHint) {
   const src = normalizeSourceUrl(sourceUrl);
   if (!src) return null;
-  const cat = mediaCategory(type);
+  const cat = mediaCategory(type, urlHint);
+  const wantTitle = itemTitle ? normName(itemTitle) : "";
 
   const candidates = [];
   // 1. Successful entries in the download log
   for (const r of getDownloadLog()) {
     if (r.success && normalizeSourceUrl(r.sourceUrl || r.url) === src) {
-      if (mediaCategory(r.type) === cat) {
-        candidates.push({ name: r.title, path: r.path });
+      if (mediaCategory(r.type, r.fileUrl || r.url) === cat) {
+        candidates.push({ name: r.title, title: r.title, path: r.path });
       }
     }
   }
@@ -121,13 +155,21 @@ export async function findDownloadedDuplicate(sourceUrl, type) {
       for (const f of files) {
         candidates.push({
           name: f.name || f.title || "file",
+          title: f.title || f.name,
           path: f.path || f.uri || "",
+          uri: f.uri || "",
         });
       }
     }
   } catch (_) {}
 
-  for (const c of candidates) {
+  // Per-item mode: require a name match so different items on the same
+  // page (slides, playlists, photo sets) are never confused.
+  const pool = wantTitle
+    ? candidates.filter((c) => nameMatches(c, itemTitle))
+    : candidates;
+
+  for (const c of pool) {
     if (!c.path || (await fileStillExists(c.path))) {
       return { name: c.name || "file", path: c.path || "" };
     }

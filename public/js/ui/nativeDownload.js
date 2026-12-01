@@ -409,7 +409,12 @@ export async function startNativeDownload(
     if (Filesystem) {
       // Content-level duplicate check: same source media already saved
       if (!window._moriPlaylistDownloading) {
-        const dup = await findDownloadedDuplicate(sourceUrl || url, type);
+        const dup = await findDownloadedDuplicate(
+          sourceUrl || url,
+          type,
+          title,
+          url,
+        );
         if (dup) {
           const skipIt = await new Promise((resolve) => {
             const done = (v) => {

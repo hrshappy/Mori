@@ -191,19 +191,47 @@ downloadBtn.addEventListener("click", async () => {
             data.result?.title || "Media File",
           );
 
-          // Pre-download duplicate detection: drop already-saved formats
+          // Pre-download duplicate detection: drop already-saved formats.
+          // Per-item title is used when available so multi-item pages
+          // (slides, playlists, photo sets) never false-positive.
           const dupSrc = data.result?.sourceUrl || bUrl;
           const origDls = data.result?.downloads || [];
+          // Count items per media category — ambiguous groups without
+          // per-item titles can't be verified accurately, so keep them.
+          const catCount = {};
+          const catOf = (d) =>
+            /mp3|audio|m4a|wav|flac|aac|opus|weba|128k|48k/i.test(
+              `${d.type || ""} ${d.url || ""}`,
+            )
+              ? "audio"
+              : /jpe?g|png|webp|gif|bmp|avif|image|photo/i.test(
+                    `${d.type || ""} ${d.url || ""}`,
+                  )
+                ? "image"
+                : "video";
+          origDls.forEach((d) => {
+            const c = catOf(d);
+            catCount[c] = (catCount[c] || 0) + 1;
+          });
           const keptDls = [];
           let dupSkipped = 0;
           for (const dl of origDls) {
             const isTrack = /^\d+\.\s+/.test(dl.type || "");
-            const typeHint = isTrack
-              ? /\.(mp4|webm|mov|mkv|m4v)(\?|#|$)/i.test(dl.url || "")
-                ? "VIDEO"
-                : "MP3"
-              : dl.type;
-            const dup = await findDownloadedDuplicate(dupSrc, typeHint);
+            const dlTitle =
+              dl.title ||
+              dl.name ||
+              (isTrack ? String(dl.type).replace(/^\d+\.\s+/, "") : "") ||
+              "";
+            const ambiguous =
+              catCount[catOf(dl)] > 1 && !dlTitle;
+            const dup = ambiguous
+              ? null
+              : await findDownloadedDuplicate(
+                  dupSrc,
+                  dl.type,
+                  dlTitle || undefined,
+                  dl.url,
+                );
             if (dup) dupSkipped++;
             else keptDls.push(dl);
           }

@@ -1228,7 +1228,17 @@ export function renderResult(result, originalUrl) {
           ? "VIDEO"
           : "MP3"
         : dl.type;
-      findDownloadedDuplicate(dupSrcUrl, dupTypeHint).then((dup) => {
+      const dupItemTitle = isTrackItem
+        ? cleanType.replace(/^\d+\.\s+/, "")
+        : isMultiPhoto && photoDownloads.includes(dl)
+          ? `${result.title}_${photoDownloads.indexOf(dl) + 1}`
+          : result.title;
+      findDownloadedDuplicate(
+        dupSrcUrl,
+        dupTypeHint,
+        dupItemTitle,
+        dl.url,
+      ).then((dup) => {
         if (!dup || !btn.isConnected) return;
         btn.classList.add("dl-duplicate");
         const badge = document.createElement("div");
