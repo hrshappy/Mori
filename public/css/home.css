@@ -1255,4 +1255,18 @@ body.mori-has-fullscreen {
   align-items: center;
   justify-content: center;
 }
+
+/* Per-item download format picker inside the batch queue */
+.batch-item-format {
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #333);
+  background: var(--bg, #111);
+  color: var(--text-main, #eee);
+  font-size: 0.72rem;
+  font-family: inherit;
+  max-width: 100%;
+  outline: none;
+}
 .batch-min-bar:active { opacity: 0.75; }

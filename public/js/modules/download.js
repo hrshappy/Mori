@@ -307,7 +307,48 @@ downloadBtn.addEventListener("click", async () => {
             data.result.downloads = keptDls;
           }
 
-          batchResults.push({ url: bUrl, data });
+          const entry = { url: bUrl, data };
+          batchResults.push(entry);
+
+          // Douyin: merged formats (watermark + standard) — let the user
+          // pick which download option this item uses. Watermark is the
+          // default; the choice is remembered across sessions.
+          if (
+            /douyin\.com|iesdouyin\.com/.test(bUrl) &&
+            (data.result?.downloads || []).length > 1
+          ) {
+            const dls = data.result.downloads;
+            const sel = document.createElement("select");
+            sel.className = "batch-item-format";
+            sel.setAttribute("aria-label", "Download format");
+            dls.forEach((d, di) => {
+              const opt = document.createElement("option");
+              opt.value = String(di);
+              opt.textContent = `Download ${di + 1} · ${
+                d.type || "MP4"
+              }`;
+              sel.appendChild(opt);
+            });
+            const remembered =
+              localStorage.getItem("mori_batch_dy_format") || "";
+            const defIdx = dls.findIndex(
+              (d) => (d.type || "") === remembered,
+            );
+            sel.value = defIdx >= 0 ? String(defIdx) : "0";
+            entry.formatSel = sel;
+            sel.addEventListener("change", () => {
+              const pick = dls[+sel.value];
+              if (pick?.type) {
+                localStorage.setItem(
+                  "mori_batch_dy_format",
+                  pick.type,
+                );
+              }
+            });
+            const row = document.getElementById(`batchItem_${i}`);
+            row?.querySelector(".batch-item-info")?.appendChild(sel);
+          }
+
           if (titleEl) {
             titleEl.textContent = decodedTitle;
           }
@@ -438,7 +479,31 @@ downloadBtn.addEventListener("click", async () => {
               item.data.result?.title || "Media",
             );
 
-            if (downloadsList.length > 0) {
+            // User-picked format (e.g. Douyin watermark vs standard)
+            if (item.formatSel && downloadsList.length > 0) {
+              const pickIdx = Math.min(
+                Math.max(parseInt(item.formatSel.value, 10) || 0, 0),
+                downloadsList.length - 1,
+              );
+              const pick = downloadsList[pickIdx];
+              if (batchDownloadCancelled) {
+                if (statusEl) {
+                  statusEl.className = "batch-item-status cancelled";
+                  statusEl.textContent = t("status-cancelled");
+                }
+                return;
+              }
+              if (pick?.url) {
+                await batchDl(
+                  pick.url,
+                  pick.type || "MP4",
+                  itemTitle,
+                  null,
+                  item.url,
+                  false,
+                );
+              }
+            } else if (downloadsList.length > 0) {
               const batchFormat =
                 localStorage.getItem("mori_batch_format") || "video";
 
