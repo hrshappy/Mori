@@ -1155,3 +1155,8 @@ body.mori-has-fullscreen {
   color: #e74c3c !important;
   border-color: rgba(231, 76, 60, 0.4) !important;
 }
+
+/* Full-length titles on result page */
+.result-title-row h2 {
+  white-space: normal;
+}

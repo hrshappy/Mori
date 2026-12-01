@@ -592,3 +592,19 @@
 .dl-log-retry:disabled {
   opacity: 0.5;
 }
+
+/* Full-length titles everywhere */
+.history-info h3,
+.history-title-row h3,
+.dl-log-title {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+.history-info h3,
+.history-title-row h3,
+.dl-log-title {
+  display: block !important;
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+}

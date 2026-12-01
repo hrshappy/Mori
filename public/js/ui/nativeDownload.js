@@ -19,7 +19,11 @@ import { cleanDownloadUrl, buildDownloadHeaders } from "../downloader/headers.js
 import { needsAsyncResolving, resolveDownloadUrl } from "../downloader/resolver.js";
 import { saveToStorage } from "../downloader/storage.js";
 import { handlePostDownload } from "../downloader/postProcess.js";
-import { recordDownloadAttempt } from "../modules/downloadLog.js";
+import {
+  recordDownloadAttempt,
+  findDownloadedDuplicate,
+} from "../modules/downloadLog.js";
+import { showConfirm } from "../modules/modals.js";
 import { downloadBubble } from "./downloadBubble.js";
 
 export function cancelCurrentDownload() {
@@ -403,6 +407,35 @@ export async function startNativeDownload(
     const directoriesToTry = ["EXTERNAL_STORAGE", "DOCUMENTS", "EXTERNAL"];
 
     if (Filesystem) {
+      // Content-level duplicate check: same source media already saved
+      if (!window._moriPlaylistDownloading) {
+        const dup = await findDownloadedDuplicate(sourceUrl || url, type);
+        if (dup) {
+          const skipIt = await new Promise((resolve) => {
+            const done = (v) => {
+              const co = document.getElementById("confirmOverlay");
+              if (co) co._onDismissOutside = null;
+              resolve(v);
+            };
+            const co = document.getElementById("confirmOverlay");
+            if (co) co._onDismissOutside = () => done(false);
+            showConfirm(
+              t("dl-already-downloaded") || "Already Downloaded",
+              t("dl-dup-msg", { name: dup.name }) ||
+                `"${dup.name}" was already downloaded. Skip?`,
+              () => done(true),
+              () => done(false),
+            );
+            const okB = document.getElementById("okConfirmBtn");
+            const cB = document.getElementById("cancelConfirmBtn");
+            if (okB) okB.textContent = t("dl-skip") || "SKIP";
+            if (cB) cB.textContent = t("dl-download-again") || "DOWNLOAD AGAIN";
+          });
+          if (skipIt) {
+            return { success: true, skipped: true, duplicate: true, path: dup.path };
+          }
+        }
+      }
       for (const dir of directoriesToTry) {
         await Filesystem.mkdir({
           path: fullPath,
@@ -413,6 +446,31 @@ export async function startNativeDownload(
         });
       }
 
+      const onConflict = window._moriPlaylistDownloading
+        ? null
+        : (dupName) =>
+            new Promise((resolve) => {
+              const done = (v) => {
+                const co = document.getElementById("confirmOverlay");
+                if (co) co._onDismissOutside = null;
+                resolve(v);
+              };
+              const co = document.getElementById("confirmOverlay");
+              if (co) co._onDismissOutside = () => done("rename");
+              showConfirm(
+                t("dl-duplicate-title") || "File Exists",
+                t("dl-duplicate-msg", { name: dupName }) ||
+                  `"${dupName}" already exists.`,
+                () => done("skip"),
+                () => done("rename"),
+              );
+              const okB = document.getElementById("okConfirmBtn");
+              const cB = document.getElementById("cancelConfirmBtn");
+              if (okB)
+                okB.textContent = t("dl-skip") || "SKIP";
+              if (cB)
+                cB.textContent = t("dl-download-anyway") || "DOWNLOAD ANYWAY";
+            });
       const uniqueRes = await resolveUniqueFileName(
         fullPath,
         fileName,
@@ -420,6 +478,7 @@ export async function startNativeDownload(
         directoriesToTry,
         Filesystem,
         btn,
+        onConflict,
       );
       if (uniqueRes.skipped) {
         return {

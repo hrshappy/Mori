@@ -1,5 +1,5 @@
 // downloadLog.js — persistent download success/failure log with retry support
-import { showToast } from "../utils/index.js";
+import { showToast, Filesystem } from "../utils/index.js";
 import { t } from "../i18n/index.js";
 
 const LOG_KEY = "mori_download_log";
@@ -42,6 +42,97 @@ export function recordDownloadAttempt(rec) {
 
 export function clearDownloadLog() {
   saveDownloadLog([]);
+}
+
+// ---------- Duplicate downloaded-file detection ----------
+// Matches by normalized source page URL + media category, then verifies
+// the previously saved file still exists on device.
+
+const TRACKING_PARAMS = /^(utm_|fbclid|gclid|igshid|si$|feature$|m$|t$|app$)/i;
+
+export function normalizeSourceUrl(u) {
+  try {
+    const url = new URL(String(u || ""));
+    for (const k of [...url.searchParams.keys()]) {
+      if (TRACKING_PARAMS.test(k)) url.searchParams.delete(k);
+    }
+    url.hash = "";
+    return url.toString().replace(/\/$/, "").toLowerCase();
+  } catch (_) {
+    return String(u || "")
+      .split("#")[0]
+      .replace(/[?&](utm_[^&]*|fbclid=[^&]*|gclid=[^&]*|igshid=[^&]*)/g, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  }
+}
+
+function mediaCategory(typeStr) {
+  return /mp3|audio|m4a|wav|flac|aac|opus|128k|48k/i.test(String(typeStr || ""))
+    ? "audio"
+    : "video";
+}
+
+async function fileStillExists(path) {
+  try {
+    const FS = window.Capacitor?.Plugins?.Filesystem || Filesystem;
+    if (!FS?.stat) return true; // can't verify -> assume exists
+    const clean = String(path || "")
+      .replace(/^file:\/\//, "")
+      .replace(/^.*\/storage\/emulated\/0\//, "")
+      .replace(/^\//, "");
+    for (const d of ["EXTERNAL_STORAGE", "EXTERNAL", "DOCUMENTS"]) {
+      const hit = await FS.stat({ path: clean, directory: d }).catch(
+        () => null,
+      );
+      if (hit) return true;
+    }
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
+
+// Returns { name, path } of an already-downloaded copy, or null.
+export async function findDownloadedDuplicate(sourceUrl, type) {
+  const src = normalizeSourceUrl(sourceUrl);
+  if (!src) return null;
+  const cat = mediaCategory(type);
+
+  const candidates = [];
+  // 1. Successful entries in the download log
+  for (const r of getDownloadLog()) {
+    if (r.success && normalizeSourceUrl(r.sourceUrl || r.url) === src) {
+      if (mediaCategory(r.type) === cat) {
+        candidates.push({ name: r.title, path: r.path });
+      }
+    }
+  }
+  // 2. History records with local files for the same page
+  try {
+    const hist = JSON.parse(localStorage.getItem("mori_history") || "[]");
+    for (const h of hist) {
+      const pageUrls = [h.url, h.pageUrl, h.sourceUrl, h.link].filter(Boolean);
+      if (!pageUrls.some((u) => normalizeSourceUrl(u) === src)) continue;
+      const files = [
+        ...(Array.isArray(h.localFiles) ? h.localFiles : []),
+        ...(h.localUri ? [{ path: h.localUri, name: h.localUri }] : []),
+      ];
+      for (const f of files) {
+        candidates.push({
+          name: f.name || f.title || "file",
+          path: f.path || f.uri || "",
+        });
+      }
+    }
+  } catch (_) {}
+
+  for (const c of candidates) {
+    if (!c.path || (await fileStillExists(c.path))) {
+      return { name: c.name || "file", path: c.path || "" };
+    }
+  }
+  return null;
 }
 
 function escapeHtml(s) {

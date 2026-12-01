@@ -228,6 +228,7 @@ export async function resolveUniqueFileName(
   directoriesToTry,
   Filesystem,
   btn,
+  onConflict = null,
 ) {
   const overwriteMode = localStorage.getItem("mori_overwrite") || "rename";
 
@@ -256,7 +257,20 @@ export async function resolveUniqueFileName(
         // Overwrite: keep same filename
         return { skipped: false, fileName };
       } else {
-        // rename (default): append _1, _2, etc.
+        // rename (default): ask user when interactive, else append _1, _2...
+        if (onConflict) {
+          const choice = await onConflict(fileName);
+          if (choice === "skip") {
+            return {
+              skipped: true,
+              fileName,
+              path: fullPath + "/" + fileName,
+            };
+          }
+          if (choice === "overwrite") {
+            return { skipped: false, fileName };
+          }
+        }
         const dotIdx = fileName.lastIndexOf(".");
         const baseName =
           dotIdx !== -1 ? fileName.substring(0, dotIdx) : fileName;

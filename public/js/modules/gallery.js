@@ -24,6 +24,21 @@ const cardCache = new Map();
 let galleryNeedsRescan = false;
 let gallerySelectMode = false;
 const selectedPaths = new Set();
+let galleryView = localStorage.getItem("mori_gallery_view") || "grid";
+
+function applyGalleryView() {
+  const page = document.getElementById("galleryPage");
+  const grid = page?.querySelector(".gallery-grid");
+  grid?.classList.toggle("list-view", galleryView === "list");
+  const btn = page?.querySelector("#galleryViewBtn");
+  if (btn) {
+    btn.innerHTML =
+      galleryView === "list"
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>';
+    btn.title = galleryView === "list" ? "Grid view" : "List view";
+  }
+}
 
 function esc(str) {
   return String(str ?? "")
@@ -1574,7 +1589,7 @@ function buildItem(item) {
   meta.className = "gallery-meta";
   meta.innerHTML = `
     <div class="gallery-meta-text">
-      <h4 title="${esc(item.name)}">${esc(item.name.length > 34 ? item.name.slice(0, 31) + "..." : item.name)}</h4>
+      <h4 title="${esc(item.name)}">${esc(item.name)}</h4>
       <p>${item.mtime ? new Date(item.mtime).toLocaleDateString([], { dateStyle: "medium" }) : ""}${formatBytes(item.size) ? " · " + formatBytes(item.size) : ""}</p>
     </div>
     <button class="gallery-card-ren-btn" type="button" aria-label="${t("aria-rename-title") || "Rename"}" title="${t("aria-rename-title") || "Rename"}">
@@ -2307,6 +2322,12 @@ export function initGallery() {
   const page = document.getElementById("galleryPage");
   if (!page || page._galleryInit) return;
   page._galleryInit = true;
+  applyGalleryView();
+  page.querySelector("#galleryViewBtn")?.addEventListener("click", () => {
+    galleryView = galleryView === "list" ? "grid" : "list";
+    localStorage.setItem("mori_gallery_view", galleryView);
+    applyGalleryView();
+  });
 
   page.querySelector(".gallery-rescan")?.addEventListener("click", async () => {
     if (activeScanPromise) return;
