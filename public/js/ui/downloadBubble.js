@@ -326,6 +326,30 @@ class DownloadBubbleManager {
     }, 1200);
   }
 
+  skipDownload(id, message = null) {
+    const dl = this.activeDownloads.get(id);
+    if (!dl) return;
+
+    const displayMsg = message || t("dl-status-skipped") || "Skipped";
+    dl.status = displayMsg;
+
+    if (dl.element) {
+      dl.element.classList.add("skipped");
+      const bar = dl.element.querySelector(".dbd-item-bar");
+      const pctEl = dl.element.querySelector(".dbd-item-percent");
+      const statusEl = dl.element.querySelector(".dbd-item-status");
+      const cancelBtn = dl.element.querySelector(".dbd-item-cancel");
+      if (bar) bar.style.width = "0%";
+      if (pctEl) pctEl.textContent = "–";
+      if (statusEl) statusEl.textContent = displayMsg;
+      if (cancelBtn) cancelBtn.style.display = "none";
+    }
+
+    setTimeout(() => {
+      this.removeItem(id);
+    }, 1500);
+  }
+
   removeItem(id) {
     const dl = this.activeDownloads.get(id);
     if (dl?.element) {

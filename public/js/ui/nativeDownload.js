@@ -488,6 +488,7 @@ export async function startNativeDownload(
                 `Already downloaded — skipped (${dup.name || "file"})`,
             );
           }
+          downloadBubble.skipDownload(dlId);
           return {
             success: true,
             skipped: true,
@@ -553,6 +554,7 @@ export async function startNativeDownload(
           skipReason: "exists",
           path: uniqueRes.path || "",
         });
+        downloadBubble.skipDownload(dlId);
         return {
           success: true,
           skipped: true,
@@ -721,7 +723,7 @@ export async function startNativeDownload(
             path: fpDup.path || "",
             size: fpSize,
           });
-          downloadBubble.cancelDownload(dlId);
+          downloadBubble.skipDownload(dlId);
           handleCancelCleanup(btn, originalContent, progressContainer);
           showToast(
             t("dl-dup-removed") ||

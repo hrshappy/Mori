@@ -339,6 +339,11 @@
   opacity: 0.55;
 }
 
+.dbd-item.skipped {
+  border: 1px dashed rgba(245, 158, 11, 0.45);
+  opacity: 0.7;
+}
+
 .dbd-item-header {
   display: flex;
   align-items: center;
