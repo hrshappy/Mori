@@ -125,7 +125,10 @@ export function initParseModeSelect(isBatchGetter) {
     } catch (_) {}
   });
   const refresh = () => refreshParseModeSelect(isBatchGetter ? isBatchGetter() : false);
-  document.getElementById("urlInput")?.addEventListener("input", refresh);
-  document.getElementById("batchUrlInput")?.addEventListener("input", refresh);
+  for (const id of ["urlInput", "batchUrlInput"]) {
+    const el = document.getElementById(id);
+    el?.addEventListener("input", refresh);
+    el?.addEventListener("paste", () => setTimeout(refresh, 0));
+  }
   refresh();
 }

@@ -5111,10 +5111,22 @@
               Batch Download Queue
             </h3>
             <span id="batchModalCounter" class="batch-counter">0 / 0</span>
+            <button
+              type="button"
+              id="batchMinimizeBtn"
+              class="batch-minimize-btn"
+              aria-label="Minimize"
+              title="Minimize"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M5 11h14v2H5z" />
+              </svg>
+            </button>
           </div>
           <div id="batchProgressList" class="batch-progress-list"></div>
           <div class="batch-modal-actions">
             <button
+              type="button"
               id="batchDownloadAllBtn"
               class="primary-btn hidden"
               data-i18n="batch-download-all"
@@ -5122,6 +5134,7 @@
               DOWNLOAD ALL (0)
             </button>
             <button
+              type="button"
               id="batchCloseBtn"
               class="secondary-btn"
               data-i18n="btn-close"

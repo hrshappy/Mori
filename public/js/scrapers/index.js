@@ -481,11 +481,9 @@ function extractAwemeFromPage(html) {
 
 // Douyin watermark-preserving resolver: tries iesdouyin iteminfo API,
 // then the share-page HTML for playwm/play_addr URLs (watermarked variants).
-async function douyinWatermarkMedia(pageUrl) {
+async function douyinWatermarkMedia(rawPageUrl) {
   try {
-    const idMatch = String(pageUrl).match(/(\d{15,22})/);
-    if (!idMatch) return null;
-    const id = idMatch[1];
+    let pageUrl = String(rawPageUrl || "");
     const headers = {
       "User-Agent":
         "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1",
@@ -503,6 +501,36 @@ async function douyinWatermarkMedia(pageUrl) {
         .replace(/\\\//g, "/")
         .replace(/\\u002F/gi, "/")
         .replace(/&amp;/g, "&");
+
+    // Resolve short links (v.douyin.com/...) — they carry no aweme id.
+    let idMatch = pageUrl.match(/(\d{15,22})/);
+    if (!idMatch) {
+      try {
+        const r = await scraperFetch(
+          {
+            url: pageUrl,
+            headers,
+            rawResponse: true,
+          },
+          "Douyin WM resolve",
+        );
+        const candidates = [
+          r?.url || "",
+          typeof r?.data === "string" ? r.data : "",
+        ];
+        for (const c of candidates) {
+          const m = String(c).match(
+            /(\d{15,22})|share\/video\/(\d{15,22})|video\/(\d{15,22})/,
+          );
+          if (m) {
+            idMatch = [m[0], m[1] || m[2] || m[3]];
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!idMatch) return null;
+    const id = idMatch[1] || idMatch[0];
 
     let title = "";
     let cover = "";
@@ -557,9 +585,15 @@ async function douyinWatermarkMedia(pageUrl) {
 
     // 2. Share page fallback — the page only embeds video data once the
     // first hit has set a `ttwid` cookie, so request twice and replay it.
-    if (!downloads.length) {
+    // Try both iesdouyin.com and m.douyin.com share hosts.
+    const shareHosts = [
+      "https://www.iesdouyin.com",
+      "https://m.douyin.com",
+    ];
+    for (const host of shareHosts) {
+      if (downloads.length) break;
       try {
-        const shareUrl = `https://www.iesdouyin.com/share/video/${id}/`;
+        const shareUrl = `${host}/share/video/${id}/`;
         let html = "";
         let cookie = "";
         for (let attempt = 0; attempt < 2; attempt++) {

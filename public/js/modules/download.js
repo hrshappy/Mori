@@ -154,6 +154,48 @@ downloadBtn.addEventListener("click", async () => {
       }
       if (batchDownloadAllBtn) batchDownloadAllBtn.classList.add("hidden");
       batchModalOverlay.classList.remove("hidden");
+      window._moriBatchMinimized = false;
+
+      // ── Minimize / restore floating queue bar ──────────────
+      const minBtn = document.getElementById("batchMinimizeBtn");
+      let minBar = document.getElementById("batchMinBar");
+      const ensureMinBar = () => {
+        if (minBar) return minBar;
+        minBar = document.createElement("button");
+        minBar.id = "batchMinBar";
+        minBar.type = "button";
+        minBar.className = "batch-min-bar hidden";
+        document.body.appendChild(minBar);
+        minBar.addEventListener("click", () => {
+          window._moriBatchMinimized = false;
+          batchModalOverlay.classList.remove("hidden");
+          minBar.classList.add("hidden");
+        });
+        return minBar;
+      };
+      const syncMinBar = () => {
+        if (!minBar || minBar.classList.contains("hidden")) return;
+        const counter =
+          batchModalCounter?.textContent || "";
+        minBar.textContent = `≡ ${
+          translations[currentLang]?.["batch-modal-title"] ||
+          "Batch Queue"
+        } ${counter}`;
+      };
+      const setMinimized = (on) => {
+        window._moriBatchMinimized = !!on;
+        if (on) {
+          batchModalOverlay.classList.add("hidden");
+          ensureMinBar().classList.remove("hidden");
+          syncMinBar();
+        } else {
+          batchModalOverlay.classList.remove("hidden");
+          minBar?.classList.add("hidden");
+        }
+      };
+      if (minBtn) {
+        minBtn.onclick = () => setMinimized(true);
+      }
 
       const batchResults = [];
       let completedCount = 0;
@@ -175,7 +217,11 @@ downloadBtn.addEventListener("click", async () => {
 
       let batchCancelled = false;
       for (let i = 0; i < batchUrls.length; i++) {
-        if (batchModalOverlay.classList.contains("hidden")) {
+        // Hidden = user closed (cancel); minimized keeps the queue running
+        if (
+          batchModalOverlay.classList.contains("hidden") &&
+          !window._moriBatchMinimized
+        ) {
           batchCancelled = true;
           break;
         }
@@ -197,6 +243,7 @@ downloadBtn.addEventListener("click", async () => {
         if (batchModalCounter) {
           batchModalCounter.textContent = `${completedCount} / ${batchUrls.length}`;
         }
+        syncMinBar();
 
         if (data && data.status) {
           const decodedTitle = decodeHtmlEntities(
@@ -312,6 +359,11 @@ downloadBtn.addEventListener("click", async () => {
       window._moriBatchParsed = true;
       // Parse finished — reveal the platform-specific method selector
       refreshParseModeSelect(true);
+      if (batchCancelled) {
+        // User closed the modal — clear any minimized state too
+        window._moriBatchMinimized = false;
+        document.getElementById("batchMinBar")?.classList.add("hidden");
+      }
 
       if (!batchCancelled && batchResults.length > 0 && batchDownloadAllBtn) {
         const dlAllText =
@@ -320,8 +372,16 @@ downloadBtn.addEventListener("click", async () => {
         batchDownloadAllBtn.classList.remove("hidden");
 
         batchDownloadAllBtn.onclick = async () => {
-          if (batchModalOverlay.classList.contains("hidden")) return;
+          if (
+            batchModalOverlay.classList.contains("hidden") &&
+            !window._moriBatchMinimized
+          )
+            return;
           batchDownloadAllBtn.disabled = true;
+          let batchDownloadCancelled = false;
+          const batchCloseBtn = document.getElementById("batchCloseBtn");
+          let cancelDlBtn = document.getElementById("batchCancelDownloadBtn");
+          try {
           const batchPhotoMode =
             localStorage.getItem("mori_batch_photo_mode") || "all";
           const concurrentLimit = parseInt(
@@ -330,10 +390,7 @@ downloadBtn.addEventListener("click", async () => {
           );
 
           // ── Setup batch cancel ──────────────────────────────────
-          let batchDownloadCancelled = false;
-          const batchCloseBtn = document.getElementById("batchCloseBtn");
           // Swap Close → Cancel Download button
-          let cancelDlBtn = document.getElementById("batchCancelDownloadBtn");
           if (!cancelDlBtn) {
             cancelDlBtn = document.createElement("button");
             cancelDlBtn.id = "batchCancelDownloadBtn";
@@ -717,10 +774,6 @@ downloadBtn.addEventListener("click", async () => {
             window._moriBatchDownloading = false;
           }
 
-          if (cancelDlBtn && cancelDlBtn.parentNode) cancelDlBtn.remove();
-          if (batchCloseBtn) batchCloseBtn.style.display = "";
-          batchDownloadAllBtn.disabled = false;
-
           if (batchDownloadCancelled) {
             showToast(
               t("toast-download-cancelled"),
@@ -729,6 +782,21 @@ downloadBtn.addEventListener("click", async () => {
             showToast(
               t("batch-complete-toast"),
             );
+          }
+          } catch (err) {
+            console.error("[Mori] Batch download failed:", err);
+            showToast(
+              err?.message ||
+                translations[currentLang]?.["batch-complete-toast"] ||
+                "Batch download failed",
+            );
+          } finally {
+            if (cancelDlBtn && cancelDlBtn.parentNode) cancelDlBtn.remove();
+            if (batchCloseBtn) batchCloseBtn.style.display = "";
+            batchDownloadAllBtn.disabled = false;
+            window._moriBatchDownloading = false;
+            // Queue finished — bring the window back if it was minimized
+            if (window._moriBatchMinimized) setMinimized(false);
           }
         };
       }
