@@ -372,17 +372,20 @@ export function renderDownloadLog() {
   }
   section.classList.remove("hidden");
 
-  // Group records by source page + title so MP4+MP3 pairs, retries and
+  const normTitleKey = (s) =>
+    String(s || "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  // Group records by page identity + title so MP4+MP3 pairs, retries and
   // repeated attempts of the same item collapse into a single row.
+  // r.url is the media file URL (unique per format) — only use it as a
+  // last resort; prefer sourceUrl, then fall back to title-only grouping.
   const groups = new Map();
   for (const r of log.slice(0, 60)) {
-    const key =
-      normalizeSourceUrl(r.sourceUrl || r.url) +
-      "|" +
-      String(r.title || "")
-        .toLowerCase()
-        .replace(/\s+/g, " ")
-        .trim();
+    const titleKey = normTitleKey(r.title);
+    const srcKey = r.sourceUrl ? normalizeSourceUrl(r.sourceUrl) : "";
+    const key = srcKey ? srcKey + "|" + titleKey : "title:" + titleKey;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
   }
@@ -390,31 +393,24 @@ export function renderDownloadLog() {
   const itemsHtml = [...groups.values()]
     .slice(0, 30)
     .map((recs) => {
-      const r = recs[0]; // newest first
-      const hasFail = recs.some((x) => !x.success && !x.skipped);
-      const allSkip = recs.every((x) => x.skipped);
-      const ok = !hasFail && !allSkip;
-      const cls = allSkip ? "skip" : hasFail ? "fail" : "ok";
-      const icon = allSkip
+      const r = recs[0]; // newest first — show latest outcome
+      const cls = r.skipped ? "skip" : r.success ? "ok" : "fail";
+      const icon = r.skipped
         ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16.59 7.58L10 14.17l-3.59-3.58L5 12l5 5 8-8zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>'
-        : ok
+        : r.success
           ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
           : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
-      const chip = allSkip
+      const chip = r.skipped
         ? `<span class="dl-log-status skip">${escapeHtml(t("dl-status-skipped") || "Skipped")}</span>`
-        : hasFail
-          ? `<span class="dl-log-status fail">${escapeHtml(t("dl-status-failed") || "Failed")}</span>`
-          : `<span class="dl-log-status ok">${escapeHtml(t("dl-status-success") || "Success")}</span>`;
+        : r.success
+          ? `<span class="dl-log-status ok">${escapeHtml(t("dl-status-success") || "Success")}</span>`
+          : `<span class="dl-log-status fail">${escapeHtml(t("dl-status-failed") || "Failed")}</span>`;
       const countBadge =
         recs.length > 1
           ? ` <span class="dl-log-count-badge">×${recs.length}</span>`
           : "";
-      const errText = hasFail
-        ? recs.find((x) => !x.success && !x.skipped)?.error
-        : "";
-      const retryRec = hasFail
-        ? recs.find((x) => !x.success && !x.skipped)
-        : null;
+      const errText = !r.success && !r.skipped ? r.error : "";
+      const showRetry = !r.success && !r.skipped;
       return `
       <div class="dl-log-item ${cls}" data-id="${escapeHtml(r.id)}">
         <span class="dl-log-icon">${icon}</span>
@@ -422,7 +418,7 @@ export function renderDownloadLog() {
           <div class="dl-log-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}${countBadge}</div>
           <div class="dl-log-meta">${chip} · ${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${errText ? ` · <span class="dl-log-err">${escapeHtml(errText)}</span>` : ""}</div>
         </div>
-        ${retryRec ? `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(retryRec.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>` : ""}
+        ${showRetry ? `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(r.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>` : ""}
       </div>`;
     })
     .join("");
