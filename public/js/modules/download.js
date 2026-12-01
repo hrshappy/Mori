@@ -145,6 +145,14 @@ downloadBtn.addEventListener("click", async () => {
     document.getElementById("parseModeSelect")?.classList.add("hidden");
     window._moriBatchAnalyzing = true;
     window._moriBatchParsed = false;
+    window._moriBatchFormatItems = [];
+    // Persist the queue so a crash/restart can restore it
+    try {
+      localStorage.setItem(
+        "mori_batch_queue",
+        JSON.stringify({ ts: Date.now(), urls: batchUrls }),
+      );
+    } catch (_) {}
 
     if (batchModalOverlay && batchProgressList) {
       batchProgressList.innerHTML = "";
@@ -310,43 +318,18 @@ downloadBtn.addEventListener("click", async () => {
           const entry = { url: bUrl, data };
           batchResults.push(entry);
 
-          // Douyin: merged formats (watermark + standard) — let the user
-          // pick which download option this item uses. Watermark is the
-          // default; the choice is remembered across sessions.
+          // Douyin items carry merged formats (watermark + standard) —
+          // collect them so ONE queue-level picker can be shown later.
           if (
             /douyin\.com|iesdouyin\.com/.test(bUrl) &&
             (data.result?.downloads || []).length > 1
           ) {
-            const dls = data.result.downloads;
-            const sel = document.createElement("select");
-            sel.className = "batch-item-format";
-            sel.setAttribute("aria-label", "Download format");
-            dls.forEach((d, di) => {
-              const opt = document.createElement("option");
-              opt.value = String(di);
-              opt.textContent = `Download ${di + 1} · ${
-                d.type || "MP4"
-              }`;
-              sel.appendChild(opt);
+            window._moriBatchFormatItems =
+              window._moriBatchFormatItems || [];
+            window._moriBatchFormatItems.push({
+              url: bUrl,
+              downloads: data.result.downloads,
             });
-            const remembered =
-              localStorage.getItem("mori_batch_dy_format") || "";
-            const defIdx = dls.findIndex(
-              (d) => (d.type || "") === remembered,
-            );
-            sel.value = defIdx >= 0 ? String(defIdx) : "0";
-            entry.formatSel = sel;
-            sel.addEventListener("change", () => {
-              const pick = dls[+sel.value];
-              if (pick?.type) {
-                localStorage.setItem(
-                  "mori_batch_dy_format",
-                  pick.type,
-                );
-              }
-            });
-            const row = document.getElementById(`batchItem_${i}`);
-            row?.querySelector(".batch-item-info")?.appendChild(sel);
           }
 
           if (titleEl) {
@@ -399,12 +382,57 @@ downloadBtn.addEventListener("click", async () => {
       // Parse finished — reveal the platform-specific method selector
       refreshParseModeSelect(true);
       if (batchCancelled) {
-        // User closed the modal — clear any minimized state too
+        // User closed the modal — clear queue snapshot + minimized state
+        try {
+          localStorage.removeItem("mori_batch_queue");
+        } catch (_) {}
         window._moriBatchMinimized = false;
         document.getElementById("batchMinBar")?.classList.add("hidden");
       }
 
       if (!batchCancelled && batchResults.length > 0 && batchDownloadAllBtn) {
+        // One queue-level format picker for merged-format platforms
+        // (Douyin): options come from the first item's download list.
+        const fmtSel = document.getElementById("batchQueueFormatSelect");
+        const fmtItems = window._moriBatchFormatItems || [];
+        if (fmtSel && fmtItems.length) {
+          const dls = fmtItems[0].downloads || [];
+          if (dls.length > 1) {
+            fmtSel.innerHTML = "";
+            dls.forEach((d, di) => {
+              const opt = document.createElement("option");
+              opt.value = d.type || `Download ${di + 1}`;
+              opt.textContent = `Download ${di + 1} · ${
+                d.type || "MP4"
+              }`;
+              fmtSel.appendChild(opt);
+            });
+            const remembered =
+              localStorage.getItem("mori_batch_dy_format") || "";
+            const hasRemembered = dls.some((d) => d.type === remembered);
+            fmtSel.value = hasRemembered
+              ? remembered
+              : dls[0].type || "";
+            window._moriBatchDlType = fmtSel.value;
+            fmtSel.onchange = () => {
+              window._moriBatchDlType = fmtSel.value;
+              if (fmtSel.value) {
+                localStorage.setItem(
+                  "mori_batch_dy_format",
+                  fmtSel.value,
+                );
+              }
+            };
+            fmtSel.classList.remove("hidden");
+          } else {
+            fmtSel.classList.add("hidden");
+            window._moriBatchDlType = "";
+          }
+        } else if (fmtSel) {
+          fmtSel.classList.add("hidden");
+          window._moriBatchDlType = "";
+        }
+
         const dlAllText =
           translations[currentLang]["batch-download-all"] || "DOWNLOAD ALL";
         batchDownloadAllBtn.textContent = `${dlAllText} (${batchResults.length})`;
@@ -479,13 +507,16 @@ downloadBtn.addEventListener("click", async () => {
               item.data.result?.title || "Media",
             );
 
-            // User-picked format (e.g. Douyin watermark vs standard)
-            if (item.formatSel && downloadsList.length > 0) {
-              const pickIdx = Math.min(
-                Math.max(parseInt(item.formatSel.value, 10) || 0, 0),
-                downloadsList.length - 1,
-              );
-              const pick = downloadsList[pickIdx];
+            // Queue-level format choice (e.g. Douyin watermark vs standard)
+            const chosenType =
+              window._moriBatchDlType &&
+              /douyin\.com|iesdouyin\.com/.test(item.url || "")
+                ? window._moriBatchDlType
+                : "";
+            if (chosenType && downloadsList.length > 0) {
+              const pick =
+                downloadsList.find((d) => d.type === chosenType) ||
+                downloadsList[0];
               if (batchDownloadCancelled) {
                 if (statusEl) {
                   statusEl.className = "batch-item-status cancelled";
@@ -858,6 +889,9 @@ downloadBtn.addEventListener("click", async () => {
             if (batchCloseBtn) batchCloseBtn.style.display = "";
             batchDownloadAllBtn.disabled = false;
             window._moriBatchDownloading = false;
+            try {
+              localStorage.removeItem("mori_batch_queue");
+            } catch (_) {}
             // Queue finished — bring the window back if it was minimized
             if (window._moriBatchMinimized) setMinimized(false);
           }

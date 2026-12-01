@@ -661,8 +661,13 @@ export function renderDownloadLog() {
   const section = document.getElementById("downloadLogSection");
   if (!section) return;
   const { srcs: histSrcs, titles: histTitles } = historyIndexSets();
+  // Hide log rows already surfaced as history-card badges — EXCEPT
+  // failures, which must stay visible so they keep their Retry button
+  // and count toward "Retry All Failed".
   const log = getDownloadLog().filter(
-    (r) => !logRecordInHistory(r, histSrcs, histTitles),
+    (r) =>
+      !logRecordInHistory(r, histSrcs, histTitles) ||
+      (!r.success && !r.skipped),
   );
   const failedCount = log.filter((r) => !r.success).length;
 

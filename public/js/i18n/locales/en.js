@@ -88,6 +88,8 @@ export default {
   "dl-no-failed": "No failed downloads",
   "dl-retry-no-url": "No download URL to retry",
   "dl-retry-all-done": "Retried, ${count} succeeded",
+  "dl-retry-success": "Retry started",
+  "dl-retry-fail": "Retry failed",
   "dl-already-downloaded": "Already Downloaded",
   "dl-dup-msg": "\"${name}\" was already downloaded. Skip?",
   "dl-skip": "SKIP",

@@ -1,5 +1,5 @@
 // ui.js — history rendering + shared UI state + re-exports
-import { truncate, triggerHaptic, Filesystem } from "./utils/index.js";
+import { truncate, triggerHaptic, Filesystem, showToast } from "./utils/index.js";
 import { t } from "./i18n/index.js";
 import { showConfirm } from "./modules/modals.js";
 import {
@@ -257,7 +257,11 @@ function createHistoryCard(
             : rec.success
               ? t("dl-status-success") || "Success"
               : t("dl-status-failed") || "Failed";
-          return ` <span class="hist-dl-status ${cls}">${escapeHtml(label)}</span>`;
+          const retryBtn =
+            !rec.success && !rec.skipped
+              ? ` <button type="button" class="hist-retry-btn" data-rec="${escapeHtml(rec.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>`
+              : "";
+          return ` <span class="hist-dl-status ${cls}">${escapeHtml(label)}</span>${retryBtn}`;
         })()}</p>
     </div>
     ${
@@ -358,6 +362,28 @@ function createHistoryCard(
         }
       });
       input.addEventListener("blur", commit);
+    });
+  }
+
+  const retryBtn = card.querySelector(".hist-retry-btn");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const rec = getDownloadLog().find((r) => r && r.id === retryBtn.dataset.rec);
+      if (!rec) return;
+      retryBtn.disabled = true;
+      try {
+        const res = await retryDownloadRecord(rec);
+        showToast?.(res?.success ? (t("dl-retry-success") || "Retry started") : (t("dl-retry-fail") || "Retry failed"), "info");
+      } catch (_) {
+        showToast?.(t("dl-retry-fail") || "Retry failed", "error");
+      } finally {
+        rebuildLogIndex();
+        if (lastHistoryCbs) {
+          renderHistory(lastHistoryCbs.onItemClick, lastHistoryCbs.onDeleteClick);
+        }
+      }
     });
   }
 

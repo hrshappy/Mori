@@ -118,6 +118,44 @@ if (batchToggleBtn) {
 // Unified parse-method selector (single + batch modes)
 initParseModeSelect(() => isBatchMode);
 
+// Restore an interrupted batch queue after app restart/crash — shows a
+// small floating button that re-runs the analysis for the saved URLs.
+(function initBatchQueueRestore() {
+  try {
+    const raw = localStorage.getItem("mori_batch_queue");
+    if (!raw) return;
+    const q = JSON.parse(raw);
+    const urls = Array.isArray(q?.urls) ? q.urls.filter(Boolean) : [];
+    if (!urls.length) return;
+    if (Date.now() - (q.ts || 0) > 24 * 3600 * 1000) {
+      localStorage.removeItem("mori_batch_queue");
+      return;
+    }
+    const bar = document.createElement("button");
+    bar.id = "batchMinBar";
+    bar.type = "button";
+    bar.className = "batch-min-bar";
+    bar.dataset.count = String(urls.length);
+    bar.textContent = "≡";
+    bar.title = "Resume batch queue";
+    document.body.appendChild(bar);
+    bar.addEventListener("click", () => {
+      bar.remove();
+      try {
+        localStorage.removeItem("mori_batch_queue");
+      } catch (_) {}
+      if (!isBatchMode && batchToggleBtn) batchToggleBtn.click();
+      setTimeout(() => {
+        if (batchUrlInput) {
+          batchUrlInput.value = urls.join("\n");
+          batchUrlInput.dispatchEvent(new Event("input"));
+        }
+        downloadBtn?.click();
+      }, 120);
+    });
+  } catch (_) {}
+})();
+
 if (batchCloseBtn) {
   batchCloseBtn.addEventListener("click", () => {
     batchModalOverlay?.classList.add("hidden");

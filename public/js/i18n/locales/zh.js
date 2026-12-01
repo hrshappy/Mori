@@ -88,6 +88,8 @@ export default {
   "dl-no-failed": "没有失败的下载",
   "dl-retry-no-url": "没有可重试的下载链接",
   "dl-retry-all-done": "重试完成，${count} 个成功",
+  "dl-retry-success": "重试已开始",
+  "dl-retry-fail": "重试失败",
   "dl-already-downloaded": "已下载过",
   "dl-dup-msg": "\"${name}\" 已经下载过了，跳过？",
   "dl-skip": "跳过",

@@ -1256,17 +1256,22 @@ body.mori-has-fullscreen {
   justify-content: center;
 }
 
-/* Per-item download format picker inside the batch queue */
-.batch-item-format {
-  margin-top: 6px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border, #333);
-  background: var(--bg, #111);
-  color: var(--text-main, #eee);
-  font-size: 0.72rem;
+/* Queue-level download format picker (matches modal styling) */
+.batch-format-select {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-m, 10px);
+  border: 1.5px solid var(--border-color, rgba(255, 255, 255, 0.15));
+  background: var(--surface, #1e1e1e);
+  color: var(--text-main, #f2f2f2);
+  font-size: 0.85rem;
   font-family: inherit;
-  max-width: 100%;
+  font-weight: 600;
   outline: none;
+  cursor: pointer;
+}
+.batch-format-select:focus {
+  border-color: var(--primary, #4f8cff);
 }
 .batch-min-bar:active { opacity: 0.75; }
