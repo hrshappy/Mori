@@ -63,6 +63,21 @@
                 autocomplete="off"
                 data-i18n-placeholder="placeholder-batch-link"
               ></textarea>
+              <select
+                id="batchParseMode"
+                class="batch-parse-select hidden"
+                aria-label="Parse method"
+              >
+                <option value="auto" data-i18n="batch-parse-auto">
+                  Auto
+                </option>
+                <option value="wm" data-i18n="batch-parse-dy-wm">
+                  Douyin · Watermark
+                </option>
+                <option value="default" data-i18n="batch-parse-dy-default">
+                  Douyin · Default
+                </option>
+              </select>
               <button
                 id="batchToggleBtn"
                 class="input-action-btn batch-toggle-btn"

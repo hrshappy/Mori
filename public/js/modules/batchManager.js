@@ -196,13 +196,19 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      // Batch mode: prefer the watermark-preserving resolver first
-      const wm = await douyinWatermarkMedia(url).catch(() => null);
-      data = wm
-        ? { status: true, result: { ...wm, sourceUrl: url } }
-        : await scrapeDouyin(url);
-      if ((!data || !data.status) && wm) {
+      // Parse method is user-selectable in batch mode:
+      //   wm      -> watermark-preserving resolver first
+      //   default -> standard scraper only
+      //   auto    -> watermark first, standard as fallback
+      const mode =
+        localStorage.getItem("mori_batch_parse_mode") || "auto";
+      if (mode === "default") {
         data = await scrapeDouyin(url);
+      } else {
+        const wm = await douyinWatermarkMedia(url).catch(() => null);
+        data = wm
+          ? { status: true, result: { ...wm, sourceUrl: url } }
+          : await scrapeDouyin(url);
       }
     } else if (
       url.includes("bilibili.com") ||

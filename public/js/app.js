@@ -91,6 +91,9 @@ if (batchToggleBtn) {
       inputWrapper?.classList.add("batch-active");
       urlInput.classList.add("hidden");
       batchUrlInput.classList.remove("hidden");
+      document
+        .getElementById("batchParseMode")
+        ?.classList.remove("hidden");
       downloadBtn.textContent = lang["btn-analyze-batch"] || "ANALYZE BATCH";
       const isEmpty = batchUrlInput ? batchUrlInput.value === "" : true;
       clearBtn.classList.toggle("hidden", isEmpty);
@@ -100,11 +103,24 @@ if (batchToggleBtn) {
       inputWrapper?.classList.remove("batch-active");
       urlInput.classList.remove("hidden");
       batchUrlInput.classList.add("hidden");
+      document
+        .getElementById("batchParseMode")
+        ?.classList.add("hidden");
       downloadBtn.textContent = lang["btn-analyze"] || "ANALYZE";
       const isEmpty = urlInput.value === "";
       clearBtn.classList.toggle("hidden", isEmpty);
       pasteBtn.classList.toggle("hidden", !isEmpty);
     }
+  });
+}
+
+// Persist batch parse-method selection
+const batchParseModeSel = document.getElementById("batchParseMode");
+if (batchParseModeSel) {
+  const savedMode = localStorage.getItem("mori_batch_parse_mode") || "auto";
+  batchParseModeSel.value = savedMode;
+  batchParseModeSel.addEventListener("change", () => {
+    localStorage.setItem("mori_batch_parse_mode", batchParseModeSel.value);
   });
 }
 

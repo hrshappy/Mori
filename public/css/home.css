@@ -1181,3 +1181,20 @@ body.mori-has-fullscreen {
   pointer-events: none;
 }
 .dl-item { position: relative; }
+
+/* Batch parse-method selector */
+.batch-parse-select {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m, 10px);
+  border: 1.5px solid var(--border, #333);
+  background: var(--surface, #1a1a1a);
+  color: var(--text-main, #eee);
+  font-size: 0.82rem;
+  font-family: inherit;
+  outline: none;
+}
+.batch-parse-select:focus {
+  border-color: var(--primary);
+}
