@@ -23,6 +23,7 @@ import {
 import { startNativeDownload } from "./nativeDownload.js";
 import { downloadBubble } from "./downloadBubble.js";
 import { escapeHtml } from "../ui.js";
+import { saveToHistory } from "../modules/history.js";
 import { ensurePdfLib } from "../utils/pdfHelper.js";
 
 export function renderMediaSlides(container, items, resultThumbnail) {
@@ -831,6 +832,7 @@ export function renderResult(result, originalUrl) {
         const commit = () => {
           const next = input.value.replace(/\s*\n\s*/g, " ").trim();
           result.title = next || original;
+          saveToHistory(result, originalUrl || result.sourceUrl);
           resultTitle.textContent = truncate(
             (result.title || translations[currentLang]["label-content"])
               .replace(/#[^\s#]+/g, "")
