@@ -18,6 +18,7 @@ import {
   onHistoryDeleteClick,
   refreshAllVideoThumbnails,
 } from "./modules/history.js";
+import { initDownloadLog } from "./modules/downloadLog.js";
 import { handlePasteFromClipboard } from "./modules/intents.js";
 import {
   APP_VERSION,
@@ -199,6 +200,7 @@ cleanupOrphanedTempFiles();
 initAuthListeners(currentLang);
 setUIState({ currentLang, isEditingHistory });
 renderHistory(onHistoryItemClick, onHistoryDeleteClick);
+initDownloadLog();
 
 function refreshHistoryIfVisible() {
   const historyPage = document.getElementById("historyPage");

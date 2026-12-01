@@ -452,3 +452,143 @@
     transform: rotate(360deg);
   }
 }
+
+/* ---------- Download Log ---------- */
+.download-log-section {
+  margin-bottom: 14px;
+}
+
+.dl-log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.dl-log-title-head {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-main);
+}
+
+.dl-log-count {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--primary);
+  border-radius: 20px;
+  padding: 1px 8px;
+}
+
+.dl-log-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.dl-log-btn {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: none;
+  border-radius: 20px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.dl-log-btn.ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--primary);
+}
+
+.dl-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dl-log-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-xl);
+  padding: 10px 12px;
+}
+
+.dl-log-item.ok {
+  border-left: 3px solid #22c55e;
+}
+
+.dl-log-item.fail {
+  border-left: 3px solid #ff3b5c;
+}
+
+.dl-log-icon {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.dl-log-item.ok .dl-log-icon {
+  color: #22c55e;
+}
+
+.dl-log-item.fail .dl-log-icon {
+  color: #ff3b5c;
+}
+
+.dl-log-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-log-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dl-log-meta {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dl-log-err {
+  color: #ff3b5c;
+}
+
+.dl-log-retry {
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid var(--primary);
+  border-radius: 20px;
+  color: var(--primary);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.dl-log-retry:disabled {
+  opacity: 0.5;
+}

@@ -1,0 +1,272 @@
+// downloadLog.js — persistent download success/failure log with retry support
+import { showToast } from "../utils/index.js";
+import { t } from "../i18n/index.js";
+
+const LOG_KEY = "mori_download_log";
+const MAX_LOG = 100;
+
+export function getDownloadLog() {
+  try {
+    const raw = localStorage.getItem(LOG_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveDownloadLog(list) {
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify(list.slice(0, MAX_LOG)));
+  } catch (_) {}
+  window.dispatchEvent(new CustomEvent("mori_download_log_updated"));
+}
+
+export function recordDownloadAttempt(rec) {
+  if (!rec) return;
+  const list = getDownloadLog();
+  list.unshift({
+    id: `dlr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    ts: Date.now(),
+    title: String(rec.title || "Media").slice(0, 200),
+    url: String(rec.url || ""),
+    fileUrl: String(rec.fileUrl || ""),
+    type: String(rec.type || ""),
+    sourceUrl: String(rec.sourceUrl || ""),
+    success: !!rec.success,
+    error: rec.error ? String(rec.error).slice(0, 300) : "",
+    path: rec.path ? String(rec.path) : "",
+  });
+  saveDownloadLog(list);
+}
+
+export function clearDownloadLog() {
+  saveDownloadLog([]);
+}
+
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function platformLabel(sourceUrl) {
+  const src = String(sourceUrl || "").toLowerCase();
+  const map = [
+    ["tiktok", "TikTok"],
+    ["instagram", "Instagram"],
+    ["youtube", "YouTube"],
+    ["youtu.be", "YouTube"],
+    ["twitter", "Twitter"],
+    ["x.com", "Twitter"],
+    ["facebook", "Facebook"],
+    ["pinterest", "Pinterest"],
+    ["douyin", "Douyin"],
+    ["bilibili", "Bilibili"],
+    ["b23.tv", "Bilibili"],
+    ["spotify", "Spotify"],
+    ["bandcamp", "Bandcamp"],
+    ["pixiv", "Pixiv"],
+    ["xiaohongshu", "RedNote"],
+    ["rednote", "RedNote"],
+    ["threads", "Threads"],
+    ["reddit", "Reddit"],
+    ["terabox", "TeraBox"],
+    ["snapchat", "Snapchat"],
+  ];
+  for (const [k, v] of map) if (src.includes(k)) return v;
+  return "Media";
+}
+
+function fmtTime(ts) {
+  try {
+    return new Date(ts).toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch (_) {
+    return "";
+  }
+}
+
+// Refresh network state, then re-scrape sourceUrl for fresh download links.
+// Falls back to the stored file URL when re-scrape is unavailable/fails.
+async function refreshAndResolve(rec) {
+  // 1. Fresh connectivity check — fail fast if still offline
+  try {
+    await fetch("https://www.google.com/generate_204", {
+      method: "HEAD",
+      mode: "no-cors",
+      cache: "no-store",
+    });
+  } catch (_) {}
+  await new Promise((r) => setTimeout(r, 800));
+
+  // 2. Try to re-scrape the source page for a fresh signed URL
+  if (rec.sourceUrl) {
+    try {
+      const { analyzeUrlSilent } = await import("./batchManager.js");
+      const data = await analyzeUrlSilent(rec.sourceUrl, "auto");
+      const downloads =
+        data?.result?.downloads || data?.result?.media || data?.downloads || [];
+      if (Array.isArray(downloads) && downloads.length) {
+        const wantType = String(rec.type || "").toLowerCase();
+        let pick = downloads.find(
+          (d) =>
+            d?.url &&
+            (!wantType ||
+              String(d.type || "").toLowerCase().includes(wantType.slice(0, 4)) ||
+              wantType.includes(String(d.type || "").toLowerCase().slice(0, 4))),
+        );
+        if (!pick) pick = downloads.find((d) => d?.url);
+        if (pick?.url) return { url: pick.url, fresh: true };
+      }
+      // Some scrapers put a single url on result
+      const single = data?.result?.url || data?.result?.downloadUrl;
+      if (single) return { url: single, fresh: true };
+    } catch (e) {
+      console.warn("[Mori] Retry re-scrape failed, using stored URL:", e);
+    }
+  }
+  return { url: rec.fileUrl || rec.url, fresh: false };
+}
+
+export async function retryDownloadRecord(rec) {
+  if (!rec || rec.success) return { success: false, error: "Not retryable" };
+  const { startNativeDownload } = await import("../ui/nativeDownload.js");
+  const resolved = await refreshAndResolve(rec);
+  if (!resolved.url) {
+    showToast(t("dl-retry-no-url") || "No download URL to retry");
+    return { success: false, error: "No URL" };
+  }
+  const res = await startNativeDownload(
+    resolved.url,
+    rec.type,
+    rec.title,
+    null,
+    rec.sourceUrl || rec.url,
+    true,
+    {},
+  );
+  // Update the log record with the new outcome
+  const list = getDownloadLog();
+  const idx = list.findIndex((r) => r.id === rec.id);
+  if (idx !== -1) {
+    list[idx] = {
+      ...rec,
+      ts: Date.now(),
+      fileUrl: resolved.url,
+      success: !!res?.success,
+      error: res?.success ? "" : res?.error || "Failed",
+      path: res?.path || "",
+    };
+    saveDownloadLog(list);
+  }
+  return res;
+}
+
+export async function retryAllFailed() {
+  const failed = getDownloadLog().filter((r) => !r.success);
+  if (!failed.length) {
+    showToast(t("dl-no-failed") || "No failed downloads");
+    return { done: 0 };
+  }
+  let done = 0;
+  for (const rec of failed) {
+    try {
+      const res = await retryDownloadRecord(rec);
+      if (res?.success) done++;
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  showToast(
+    t("dl-retry-all-done", { count: done }) || `Retried, ${done} succeeded`,
+  );
+  return { done };
+}
+
+export function renderDownloadLog() {
+  const section = document.getElementById("downloadLogSection");
+  if (!section) return;
+  const log = getDownloadLog();
+  const failedCount = log.filter((r) => !r.success).length;
+
+  if (!log.length) {
+    section.innerHTML = "";
+    section.classList.add("hidden");
+    return;
+  }
+  section.classList.remove("hidden");
+
+  const itemsHtml = log
+    .slice(0, 30)
+    .map((r) => {
+      const ok = r.success;
+      const icon = ok
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
+      return `
+      <div class="dl-log-item ${ok ? "ok" : "fail"}" data-id="${escapeHtml(r.id)}">
+        <span class="dl-log-icon">${icon}</span>
+        <div class="dl-log-info">
+          <div class="dl-log-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
+          <div class="dl-log-meta">${escapeHtml(platformLabel(r.sourceUrl || r.url))} · ${escapeHtml(fmtTime(r.ts))}${r.error ? ` · <span class="dl-log-err">${escapeHtml(r.error)}</span>` : ""}</div>
+        </div>
+        ${ok ? "" : `<button type="button" class="dl-log-retry" data-retry="${escapeHtml(r.id)}">${escapeHtml(t("dl-retry") || "Retry")}</button>`}
+      </div>`;
+    })
+    .join("");
+
+  section.innerHTML = `
+    <div class="dl-log-head">
+      <span class="dl-log-title-head">${escapeHtml(t("dl-log-title") || "Download Log")}</span>
+      <span class="dl-log-count">${log.length}</span>
+      <div class="dl-log-actions">
+        ${failedCount ? `<button type="button" class="dl-log-btn" id="dlRetryAllBtn">${escapeHtml(t("dl-retry-all") || "Retry All Failed")} (${failedCount})</button>` : ""}
+        <button type="button" class="dl-log-btn ghost" id="dlLogClearBtn">${escapeHtml(t("dl-log-clear") || "Clear")}</button>
+      </div>
+    </div>
+    <div class="dl-log-list">${itemsHtml}</div>`;
+
+  section.querySelector("#dlLogClearBtn")?.addEventListener("click", () => {
+    clearDownloadLog();
+  });
+  section.querySelector("#dlRetryAllBtn")?.addEventListener("click", () => {
+    retryAllFailed();
+  });
+  section.querySelectorAll("[data-retry]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-retry");
+      const rec = getDownloadLog().find((r) => r.id === id);
+      if (!rec) return;
+      btn.disabled = true;
+      btn.textContent = t("dl-retrying") || "Retrying…";
+      await retryDownloadRecord(rec);
+    });
+  });
+}
+
+let _inited = false;
+export function initDownloadLog() {
+  if (_inited) return;
+  _inited = true;
+  renderDownloadLog();
+  window.addEventListener("mori_download_log_updated", () => {
+    const hp = document.getElementById("historyPage");
+    if (hp && !hp.classList.contains("hidden")) renderDownloadLog();
+  });
+  // Re-render when user opens the History tab
+  document.addEventListener(
+    "click",
+    (e) => {
+      const nav = e.target.closest?.('.nav-item[data-page="history"]');
+      if (nav) setTimeout(renderDownloadLog, 60);
+    },
+    true,
+  );
+}

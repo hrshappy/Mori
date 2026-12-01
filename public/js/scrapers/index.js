@@ -71,7 +71,101 @@ async function loadCoreScrapers() {
 export async function scrapeTikTok(...args) { return (await loadCoreScrapers()).scrapeTikTok(...args); }
 export function setTikTokSource(...args) { loadCoreScrapers().then((m) => m.setTikTokSource(...args)); }
 
-export async function scrapeYouTube(...args) { return (await loadCoreScrapers()).scrapeYouTube(...args); }
+// Cobalt fallback for YouTube — the bundled ytmp3.gg / ytmp3.mobi backends
+// are frequently down; public cobalt instances still resolve YouTube URLs.
+const COBALT_YT_INSTANCES = ["https://co.otomir23.me"];
+
+async function cobaltYouTube(ytUrl, mode) {
+  for (const inst of COBALT_YT_INSTANCES) {
+    try {
+      const res = await scraperFetch(
+        {
+          url: inst + "/",
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          data: JSON.stringify({
+            url: ytUrl,
+            downloadMode: mode,
+            ...(mode === "auto" ? { videoQuality: "1080" } : {}),
+          }),
+          rawResponse: true,
+        },
+        "Cobalt YouTube",
+      );
+      let dd = res?.data ?? res;
+      if (typeof dd === "string") {
+        try {
+          dd = JSON.parse(dd);
+        } catch (_) {
+          continue;
+        }
+      }
+      const dl = dd?.url;
+      if ((dd?.status === "tunnel" || dd?.status === "redirect") && dl) {
+        return dl;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+export async function scrapeYouTube(...args) {
+  const ytUrl = args[0];
+  const vidMatchEarly = String(ytUrl || "").match(
+    /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/,
+  );
+  const isPlaylist =
+    typeof ytUrl === "string" &&
+    ytUrl.includes("list=") &&
+    (!vidMatchEarly || ytUrl.includes("/playlist"));
+  const core = await loadCoreScrapers();
+  let res = null;
+  try {
+    res = await core.scrapeYouTube(...args);
+  } catch (_) {}
+  if (res && res.status) return res;
+  // Fallback via cobalt for single videos only
+  const vidMatch = String(ytUrl || "").match(
+    /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/,
+  );
+  if (!vidMatch || isPlaylist) {
+    return res && res.requireSource
+      ? res
+      : { status: false, message: "YouTube resolution failed" };
+  }
+  const videoUrl = `https://www.youtube.com/watch?v=${vidMatch[1]}`;
+  const [mp4, mp3] = await Promise.all([
+    cobaltYouTube(videoUrl, "auto"),
+    cobaltYouTube(videoUrl, "audio"),
+  ]);
+  if (!mp4 && !mp3) {
+    return { status: false, message: "YouTube resolution failed" };
+  }
+  let title = "YouTube Video";
+  let thumbnail = `https://i.ytimg.com/vi/${vidMatch[1]}/hqdefault.jpg`;
+  try {
+    const oe = await scraperFetch({
+      url: `https://www.youtube.com/oembed?url=${encodeURIComponent(videoUrl)}&format=json`,
+    });
+    if (oe?.title) title = oe.title;
+    if (oe?.thumbnail_url) thumbnail = oe.thumbnail_url;
+  } catch (_) {}
+  const downloads = [];
+  if (mp4) downloads.push({ type: "MP4", url: mp4 });
+  if (mp3) downloads.push({ type: "MP3", url: mp3 });
+  if (!downloads.length) {
+    return res && res.requireSource
+      ? res
+      : { status: false, message: "YouTube resolution failed" };
+  }
+  return {
+    status: true,
+    result: { title, thumbnail, downloads, sourceUrl: videoUrl },
+  };
+}
 export function setYouTubeSource(...args) { loadCoreScrapers().then((m) => m.setYouTubeSource(...args)); }
 
 export async function scrapeInstagram(...args) { return (await loadCoreScrapers()).scrapeInstagram(...args); }

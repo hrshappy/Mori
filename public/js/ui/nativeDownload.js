@@ -19,6 +19,7 @@ import { cleanDownloadUrl, buildDownloadHeaders } from "../downloader/headers.js
 import { needsAsyncResolving, resolveDownloadUrl } from "../downloader/resolver.js";
 import { saveToStorage } from "../downloader/storage.js";
 import { handlePostDownload } from "../downloader/postProcess.js";
+import { recordDownloadAttempt } from "../modules/downloadLog.js";
 import { downloadBubble } from "./downloadBubble.js";
 
 export function cancelCurrentDownload() {
@@ -457,27 +458,98 @@ export async function startNativeDownload(
 
     actualDownloadUrl = cleanDownloadUrl(actualDownloadUrl);
     progressUrl = actualDownloadUrl;
-    const downloadHeaders = buildDownloadHeaders(
+    let downloadHeaders = buildDownloadHeaders(
       actualDownloadUrl,
       sourceUrl,
       url,
       meta?.headers,
     );
 
-    const { savedFile, successfulDir, cancelled } = await saveToStorage({
-      actualDownloadUrl,
-      fileName,
-      fullPath,
-      targetFolder,
-      downloadHeaders,
-      directoriesToTry,
-      checkCancelled,
-      onSaving: () => {
-        const savingText =
-          translations[currentLang]?.["label-saving"] || "SAVING...";
-        updateProgress(99, savingText, savingText);
-      },
-    });
+    // Stall watchdog: if no bytes arrive for STALL_LIMIT_MS, refresh the
+    // resolved URL (fresh signed link) and retry the storage save once.
+    const STALL_LIMIT_MS = 25000;
+    let savedFile = null;
+    let successfulDir = null;
+    let cancelled = false;
+    let stallRetried = false;
+    for (;;) {
+      let stallTimer = null;
+      const stallPromise = new Promise((_, reject) => {
+        const tick = () => {
+          const idleMs = Date.now() - lastDataTime;
+          const neverStarted =
+            !realProgressReceived &&
+            Date.now() - downloadStartTime > STALL_LIMIT_MS;
+          if ((realProgressReceived && idleMs > STALL_LIMIT_MS) || neverStarted) {
+            reject(new Error("Download stalled"));
+            return;
+          }
+          stallTimer = setTimeout(tick, 2000);
+        };
+        stallTimer = setTimeout(tick, 2000);
+      });
+      try {
+        const res = await Promise.race([
+          saveToStorage({
+            actualDownloadUrl,
+            fileName,
+            fullPath,
+            targetFolder,
+            downloadHeaders,
+            directoriesToTry,
+            checkCancelled,
+            onSaving: () => {
+              const savingText =
+                translations[currentLang]?.["label-saving"] || "SAVING...";
+              updateProgress(99, savingText, savingText);
+            },
+          }),
+          stallPromise,
+        ]);
+        savedFile = res.savedFile;
+        successfulDir = res.successfulDir;
+        cancelled = res.cancelled;
+        break;
+      } catch (e) {
+        if (
+          e?.message === "Download stalled" &&
+          !stallRetried &&
+          !checkCancelled()
+        ) {
+          stallRetried = true;
+          updateProgress(5, "Connection stalled, refreshing...");
+          await new Promise((r) => setTimeout(r, 1500));
+          if (needsAsyncResolving(url)) {
+            try {
+              const rr = await resolveDownloadUrl({
+                url,
+                btn,
+                updateProgress,
+                checkCancelled,
+              });
+              if (rr?.url) actualDownloadUrl = rr.url;
+            } catch (_) {}
+          }
+          actualDownloadUrl = cleanDownloadUrl(actualDownloadUrl);
+          progressUrl = actualDownloadUrl;
+          downloadHeaders = buildDownloadHeaders(
+            actualDownloadUrl,
+            sourceUrl,
+            url,
+            meta?.headers,
+          );
+          lastDataTime = Date.now();
+          lastBytes = 0;
+          realProgressReceived = false;
+          currentSpeedBps = 0;
+          downloadStartTime = Date.now();
+          continue;
+        }
+        throw e;
+      } finally {
+        if (stallTimer) clearTimeout(stallTimer);
+      }
+    }
 
     if (cancelled || checkCancelled()) {
       downloadBubble.cancelDownload(dlId);
@@ -516,6 +588,16 @@ export async function startNativeDownload(
       originalContent,
       progressContainer,
       meta,
+    });
+    recordDownloadAttempt({
+      title: effectiveTitle,
+      url,
+      fileUrl: actualDownloadUrl,
+      type,
+      sourceUrl,
+      success: postRes?.success !== false,
+      error: postRes?.success === false ? postRes?.error || "" : "",
+      path: postRes?.path || savedFile?.uri || "",
     });
     return postRes;
   } catch (err) {
@@ -570,6 +652,16 @@ export async function startNativeDownload(
     if (!window._moriPlaylistDownloading && progressContainer) {
       progressContainer.classList.add("hidden");
     }
+
+    recordDownloadAttempt({
+      title: effectiveTitle,
+      url,
+      fileUrl: progressUrl || url,
+      type,
+      sourceUrl,
+      success: false,
+      error: errorMsg,
+    });
 
     return {
       success: false,
