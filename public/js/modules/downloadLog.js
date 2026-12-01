@@ -142,11 +142,18 @@ async function fileStillExists(path) {
       .replace(/^.*\/storage\/emulated\/0\//, "")
       .replace(/^storage\/emulated\/0\//, "")
       .replace(/^\//, "");
+    // Try path variants — stored paths may be relative to Download/ or
+    // lack the Download/ prefix depending on when they were recorded.
+    const variants = [clean];
+    if (!/^download\//i.test(clean)) variants.push("Download/" + clean);
+    variants.push(clean.replace(/^download\//i, ""));
     for (const d of ["EXTERNAL_STORAGE", "EXTERNAL", "DOCUMENTS"]) {
-      const hit = await FS.stat({ path: clean, directory: d }).catch(
-        () => null,
-      );
-      if (hit) return true;
+      for (const v of variants) {
+        const hit = await FS.stat({ path: v, directory: d }).catch(
+          () => null,
+        );
+        if (hit) return true;
+      }
     }
     // Last resort: bare path / absolute path stat
     const hit2 = await FS.stat({ path: clean }).catch(() => null);

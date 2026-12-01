@@ -63,27 +63,6 @@
                 autocomplete="off"
                 data-i18n-placeholder="placeholder-batch-link"
               ></textarea>
-              <select
-                id="batchParseMode"
-                class="batch-parse-select hidden"
-                aria-label="Parse method"
-              >
-                <option value="auto" data-i18n="batch-parse-auto">
-                  Auto
-                </option>
-                <option value="server1" data-i18n="batch-parse-server1">
-                  Server 1
-                </option>
-                <option value="server2" data-i18n="batch-parse-server2">
-                  Server 2
-                </option>
-                <option value="wm" data-i18n="batch-parse-dy-wm">
-                  Douyin · Watermark
-                </option>
-                <option value="default" data-i18n="batch-parse-dy-default">
-                  Douyin · Default
-                </option>
-              </select>
               <button
                 id="batchToggleBtn"
                 class="input-action-btn batch-toggle-btn"
@@ -136,6 +115,25 @@
             </div>
             <button id="downloadBtn" data-i18n="btn-analyze">Analyze</button>
           </div>
+          <select
+            id="batchParseMode"
+            class="batch-parse-select hidden"
+            aria-label="Parse method"
+          >
+            <option value="auto" data-i18n="batch-parse-auto">Auto</option>
+            <option value="server1" data-i18n="batch-parse-server1">
+              Server 1
+            </option>
+            <option value="server2" data-i18n="batch-parse-server2">
+              Server 2
+            </option>
+            <option value="wm" data-i18n="batch-parse-dy-wm">
+              Douyin · Watermark
+            </option>
+            <option value="default" data-i18n="batch-parse-dy-default">
+              Douyin · Default
+            </option>
+          </select>
 
           <div id="loader" class="hidden">
             <div class="skeleton-card">

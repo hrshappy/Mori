@@ -35,6 +35,7 @@ import {
   scrapeFacebook,
   scrapeRedNote,
   scrapeDouyin,
+  douyinWatermarkMedia,
   scrapeBilibili,
   scrapeThreads,
   scrapeBandcamp,
@@ -1018,7 +1019,15 @@ downloadBtn.addEventListener("click", async () => {
     ) {
       data = await scrapeRedNote(url);
     } else if (url.includes("douyin.com")) {
-      data = await scrapeDouyin(url);
+      // Server 2 = official watermark-preserving resolver first
+      if (preferServer === "server2") {
+        const wm = await douyinWatermarkMedia(url).catch(() => null);
+        data = wm
+          ? { status: true, result: { ...wm, sourceUrl: url } }
+          : await scrapeDouyin(url);
+      } else {
+        data = await scrapeDouyin(url);
+      }
     } else if (
       url.includes("bilibili.com") ||
       url.includes("b23.tv") ||
